@@ -48,6 +48,7 @@ test('an acknowledged adult retains ordinary cloud access without gaining other 
   assert.equal((await asUser('SELECT content FROM public.clipboard')).rows[0].content, 'adult clip');
   assert.equal((await asUser('SELECT * FROM public.clipboard', [], other)).rows.length, 0);
   assert.equal((await asUser("SELECT public.claim_fcm_token(gen_random_uuid(),'token') AS ok")).rows[0].ok, true);
+  assert.equal((await asUser("SELECT public.claim_wns_channel(gen_random_uuid(),'uri') AS ok")).rows[0].ok, true);
 });
 
 test('parent-managed accounts require encryption and scoped file permission', async () => {
@@ -64,9 +65,16 @@ test('expired or revoked authorization blocks data and SECURITY DEFINER token cl
   for (const values of [{ expired: true }, { status: 'revoked' }]) {
     await db.exec('DELETE FROM public.cloud_authorizations');
     await authorization('parent_managed', values);
-    assert.equal((await asUser('SELECT public.has_cloud_access() AS ok')).rows[0].ok, false);
+    await assert.rejects(asUser("INSERT INTO public.clipboard(user_id,content,is_encrypted) VALUES($1,'ciphertext',true)", [user]), /row-level security/);
     await assert.rejects(asUser("SELECT public.claim_fcm_token(gen_random_uuid(),'token')"), /authorization required/);
     await assert.rejects(asUser("SELECT public.claim_wns_channel(gen_random_uuid(),'uri')"), /authorization required/);
+  }
+});
+
+test('policy helpers are absent from the Data API schema and the private schema is inaccessible', async () => {
+  for (const name of ['has_cloud_access','has_cloud_file_access','requires_cloud_encryption']) {
+    assert.equal((await db.query('SELECT to_regprocedure($1) AS exposed', [`public.${name}()`])).rows[0].exposed, null);
+    await assert.rejects(asUser(`SELECT private.${name}()`), /permission denied for schema private/);
   }
 });
 
@@ -91,11 +99,11 @@ test('deleting an authorized child queues provider erasure without retaining con
 
 test('staging preserves unknown clients but never bypasses a classified child', async () => {
   await db.exec('UPDATE private.cloud_consent_settings SET enforce_all_accounts=false');
-  assert.equal((await asUser('SELECT public.has_cloud_access() AS ok')).rows[0].ok, true);
-  assert.equal((await asUser('SELECT public.has_cloud_file_access() AS ok')).rows[0].ok, true);
+  await asUser("INSERT INTO public.clipboard(user_id,content,storage_path) VALUES($1,'legacy clip','file')", [user]);
+  assert.equal((await asUser('SELECT content FROM public.clipboard')).rows[0].content, 'legacy clip');
   await assert.rejects(db.exec('UPDATE private.cloud_consent_settings SET child_consent_enabled=true'), /check constraint/);
   await authorization('parent_managed', { expired: true });
-  assert.equal((await asUser('SELECT public.has_cloud_access() AS ok')).rows[0].ok, false);
+  assert.equal((await asUser('SELECT * FROM public.clipboard')).rows.length, 0);
 });
 
 async function operation(action, data = {}) {
