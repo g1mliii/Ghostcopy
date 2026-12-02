@@ -68,6 +68,7 @@ jobs:
           test/services/linux_auto_start_service_test.dart
           test/services/linux_hotkey_service_test.dart
           test/services/linux_dbus_integration_test.dart
+          test/services/linux_session_bus_test.dart
           test/services/linux_app_update_service_test.dart
           test/unit/services/clipboard_sync_service_test.dart
       - run: bash tool/build_linux.sh

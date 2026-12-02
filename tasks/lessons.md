@@ -421,3 +421,30 @@ Each entry should include:
   A branch tracking `main` turns every tool's "push" or "sync" into a push
   to `main`. Branch protection on `main` (require a PR) would have stopped
   this outright and is worth turning on.
+
+### 2026-12-02 - A D-Bus signal subscription crashed a Linux launch with no session bus
+
+- **Date**: 2026-12-02
+- **Failure Mode**: A 1.0.13+31 Linux launch as root (`sudo ghostcopy` is
+  the likely way: sudo drops `DBUS_SESSION_BUS_ADDRESS`, and root has no
+  `/run/user/0/bus`) reported a fatal SocketException from
+  `DBusClient._findUniqueName`. package:dbus 0.7.15 calls that without
+  awaiting it in `DBusSignalStream.onListen`, so subscribing to any signal
+  with a sender on a missing bus throws into the zone, past every
+  `onError`. flutter_local_notifications' Linux backend subscribes to
+  org.freedesktop.Notifications signals inside `initialize()`.
+  LinuxPowerService already probed with `listNames()` first; the
+  notification plugin did not. A second, handled event from the same
+  launch was libsecret failing to autolaunch a bus (`dbus-launch` not
+  installed), which EncryptionService turns into a failed initialization on
+  purpose, so sends cannot fall back to plaintext.
+- **Detection Signal**: Sentry, `url = /run/user/0/bus`, mechanism
+  OSError, level fatal; a libsecret `Failed to execute child process`
+  PlatformException tagged `startup_step = auth_and_device_init` one second
+  earlier on the same release.
+- **Prevention Rule**: Before anything subscribes to D-Bus signals - our
+  code or a plugin's - ask `linuxSessionBusAvailable()` (an awaited method
+  call, which fails inside its own future) and skip the feature when it says
+  no. Never put the probe and the subscription on the same `DBusClient`
+  after a failed connect: a client whose first `_connect` threw keeps its
+  completer and waits forever on every later call.
