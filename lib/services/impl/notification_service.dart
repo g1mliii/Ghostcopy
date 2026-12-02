@@ -22,6 +22,12 @@ import 'linux_session_bus.dart';
 ///
 /// This ensures toasts are always visible, even when app is in tray.
 class NotificationService implements INotificationService {
+  /// [systemNotificationsAvailable] is asked once, before the first system
+  /// notification sets up the plugin; it defaults to
+  /// [linuxSessionBusAvailable] on Linux and to always-available elsewhere.
+  /// A false answer, including a probe that timed out, turns system
+  /// notifications off for the lifetime of this service: the answer is not
+  /// asked again.
   NotificationService({
     this._windowService,
     this._gameModeService,
