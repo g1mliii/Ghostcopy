@@ -12,6 +12,7 @@ import '../../ui/theme/typography.dart';
 import '../game_mode_service.dart';
 import '../notification_service.dart';
 import '../window_service.dart';
+import 'linux_session_bus.dart';
 
 /// Concrete implementation of universal notification service
 ///
@@ -21,7 +22,23 @@ import '../window_service.dart';
 ///
 /// This ensures toasts are always visible, even when app is in tray.
 class NotificationService implements INotificationService {
-  NotificationService({this._windowService, this._gameModeService});
+  NotificationService({
+    this._windowService,
+    this._gameModeService,
+    Future<bool> Function()? systemNotificationsAvailable,
+  }) : _systemNotificationsAvailable =
+           systemNotificationsAvailable ??
+           (Platform.isLinux ? linuxSessionBusAvailable : null);
+
+  /// Asked before the plugin is set up; null means always available. On Linux
+  /// it checks for a session bus, without which the plugin's own setup crashes
+  /// the app - see [linuxSessionBusAvailable].
+  final Future<bool> Function()? _systemNotificationsAvailable;
+
+  /// Set when [_systemNotificationsAvailable] said no. Every system
+  /// notification is then dropped rather than handed to an uninitialized
+  /// plugin.
+  bool _systemNotificationsDisabled = false;
 
   /// Read only to choose between the in-window overlay and a system
   /// notification. main.dart builds this service before the window service -
@@ -100,6 +117,17 @@ class NotificationService implements INotificationService {
       _localNotificationsReady ??= _initializeLocalNotifications();
 
   Future<void> _initializeLocalNotifications() async {
+    final available = _systemNotificationsAvailable;
+    if (available != null && !await available()) {
+      debugPrint(
+        '[NotificationService] System notifications unavailable - '
+        'no D-Bus session bus',
+      );
+      _systemNotificationsDisabled = true;
+      if (!_pluginReady.isCompleted) _pluginReady.complete();
+      return;
+    }
+
     // Android initialization
     // Not ic_launcher: Android builds status bar icons from the alpha channel
     // only, painting every opaque pixel flat white, so the full-colour launcher
@@ -401,6 +429,14 @@ class NotificationService implements INotificationService {
     try {
       if (!_pluginReady.isCompleted) {
         await _pluginReady.future.timeout(const Duration(seconds: 10));
+      }
+      if (_systemNotificationsDisabled) {
+        // Nothing will be shown to click, and the cleanup timer that would
+        // otherwise expire these never started.
+        _pendingActions.remove(id);
+        _actionTimestamps.remove(id);
+        _actionPayloads.remove(id);
+        return;
       }
       debugPrint(
         '[NotificationService] Attempting to show system notification ID: $id',
