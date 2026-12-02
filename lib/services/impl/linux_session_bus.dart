@@ -22,6 +22,8 @@ import 'package:flutter/foundation.dart';
 /// [client] is for tests; by default this opens and closes its own session
 /// connection, so it never leaves another client half-connected (a client
 /// whose first connect failed waits forever on every later call).
+/// [timeout] bounds the probe, for a bus whose socket accepts the connection
+/// but never answers. Running out counts as no bus: the result is false.
 Future<bool> linuxSessionBusAvailable({
   DBusClient? client,
   Duration timeout = const Duration(seconds: 3),
@@ -36,6 +38,9 @@ Future<bool> linuxSessionBusAvailable({
   try {
     await bus.listNames().timeout(timeout);
     return true;
+    // Object, not Exception: package:dbus throws bare strings for a malformed
+    // DBUS_SESSION_BUS_ADDRESS, and letting one through would recreate the
+    // uncaught error this probe exists to prevent.
   } on Object catch (error) {
     debugPrint('[SessionBus] Session bus unavailable: $error');
     return false;
