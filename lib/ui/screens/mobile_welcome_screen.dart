@@ -481,6 +481,17 @@ class _MobileWelcomeScreenState extends State<MobileWelcomeScreen>
             ),
           ),
           if (_awaitingBrowser) _buildAwaitingBrowser(),
+          const SizedBox(height: 16),
+          TextButton(
+            onPressed: _authLoading ? null : _handleContinueAsGuest,
+            child: Text(
+              'Continue without an account',
+              style: GhostTypography.body.copyWith(
+                color: GhostColors.textSecondary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -1124,6 +1135,36 @@ class _MobileWelcomeScreenState extends State<MobileWelcomeScreen>
         ],
       ),
     );
+  }
+
+  Future<void> _handleContinueAsGuest() async {
+    setState(() {
+      _authLoading = true;
+      _authError = null;
+      _authNotice = null;
+    });
+    try {
+      final auth = locator<IAuthService>();
+      await auth.initialize();
+      final userId = auth.currentUserId;
+      if (userId == null) {
+        throw Exception('Could not start a guest session. Please try again.');
+      }
+      await locator<AccountPromptStore>().rememberLinkedGuest(userId);
+      final fcmToken = await widget.fcmTokenFuture;
+      await locator<IDeviceService>().registerCurrentDevice(fcmToken: fcmToken);
+      if (mounted) {
+        setState(() => _authLoading = false);
+        _complete();
+      }
+    } on Exception catch (e) {
+      if (mounted) {
+        setState(() {
+          _authError = authErrorMessage(e);
+          _authLoading = false;
+        });
+      }
+    }
   }
 
   Future<void> _handleForgotPassword() async {
