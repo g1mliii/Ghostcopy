@@ -39,6 +39,7 @@ import 'services/game_mode_service.dart';
 import 'services/hotkey_service.dart';
 import 'services/impl/auth_service.dart';
 import 'services/impl/clipboard_sync_service.dart';
+import 'services/impl/encryption_service.dart';
 import 'services/impl/game_mode_service.dart';
 import 'services/impl/hotkey_service.dart';
 import 'services/impl/lifecycle_controller.dart';
@@ -78,6 +79,7 @@ import 'services/window_service.dart';
 import 'services/windows_package_service.dart';
 import 'ui/platform_adaptive.dart';
 import 'ui/screens/distribution_onboarding.dart';
+import 'ui/screens/first_run_setup_screen.dart';
 import 'ui/screens/mobile_main_screen.dart';
 import 'ui/screens/mobile_welcome_screen.dart';
 import 'ui/screens/spotlight_screen.dart';
@@ -999,6 +1001,7 @@ class _MyAppState extends State<MyApp> with WindowListener {
   Future<void>? _trayMenuOpening;
   bool _openSettingsOnShow = false;
   bool _mobileAuthComplete = false;
+  bool _firstRunSetupComplete = true;
   bool _servicesDisposed = false;
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   StreamSubscription<PowerEvent>? _powerEventSubscription;
@@ -1148,28 +1151,45 @@ class _MyAppState extends State<MyApp> with WindowListener {
       // hardcoded default, so a customised shortcut was discarded on restart.
       _onHotkeyPressed = _handleHotkeySpotlight;
       unawaited(_registerDesktopShortcuts());
-      if (Platform.isLinux && !widget.launchedAtStartup) {
+
+      final prompts = locator<AccountPromptStore>();
+      _firstRunSetupComplete = !shouldShowFirstRunSetup(
+        completed: prompts.isFirstRunSetupCompleted,
+        parentManaged: CloudConsentService.parentManaged.value,
+        launchedAtStartup: widget.launchedAtStartup,
+        hasSent: prompts.hasSent,
+      );
+      if (!_firstRunSetupComplete) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          unawaited(_presentFirstRunSetupWindow());
+        });
+      } else if (Platform.isLinux && !widget.launchedAtStartup) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) unawaited(_handleHotkeySpotlight());
         });
       }
     } else {
       // Mobile: Check if user is already signed in
+      final prompts = locator<AccountPromptStore>();
       final currentUser = locator<IAuthService>().currentUser;
       if (canSkipMobileWelcome(
         currentUser,
-        linkedGuestUserId: locator<AccountPromptStore>().linkedGuestUserId,
+        linkedGuestUserId: prompts.linkedGuestUserId,
       )) {
         // Signed in, or the guest this phone was linked into by QR
         _mobileAuthComplete = true;
+        // Existing mobile installs that are already signed in skip the first-run
+        // setup wizard so upgrades do not interrupt returning users.
+        _firstRunSetupComplete = true;
         debugPrint('[Mobile] User already signed in, skipping welcome screen');
-
-        // The FCM token is persisted for this path too, once the account
-        // guard authorizes it (onAuthorized below). It was once only written
-        // inside MobileWelcomeScreen's onAuthComplete callback, which never
-        // runs for an already-signed-in user, so every FCM token rotation
-        // (reinstall, cleared data, restore to a new device) silently killed
-        // push until the user signed out and back in.
+      } else {
+        _firstRunSetupComplete = !shouldShowFirstRunSetup(
+          completed: prompts.isFirstRunSetupCompleted,
+          parentManaged: CloudConsentService.parentManaged.value,
+          launchedAtStartup: false,
+          hasSent: prompts.hasSent,
+        );
       }
     }
   }
@@ -1636,9 +1656,40 @@ class _MyAppState extends State<MyApp> with WindowListener {
     );
   }
 
+  Future<void> _presentFirstRunSetupWindow() async {
+    final window = locator<IWindowService>();
+    await window.showSpotlight();
+    await window.growToHeight(560);
+  }
+
+  void _completeFirstRunSetup() {
+    unawaited(locator<AccountPromptStore>().markFirstRunSetupCompleted());
+    if (mounted) {
+      setState(() => _firstRunSetupComplete = true);
+    }
+    if (_isDesktop()) {
+      unawaited(locator<IWindowService>().restoreSpotlightSize());
+    }
+  }
+
   Widget _buildHome() {
     // Desktop app
     if (_isDesktop()) {
+      if (!_firstRunSetupComplete &&
+          !CloudConsentService.parentManaged.value &&
+          !_showingTrayMenu) {
+        return FirstRunSetupScreen(
+          authService: locator<IAuthService>(),
+          encryptionService: EncryptionService.instance,
+          settingsService: locator<ISettingsService>(),
+          autoStartService: locator<IAutoStartService>(),
+          clipboardRepository: locator<IClipboardRepository>(),
+          clipboardSyncService: locator<IClipboardSyncService>(),
+          notificationService: locator<INotificationService>(),
+          isDesktop: true,
+          onComplete: _completeFirstRunSetup,
+        );
+      }
       return _showingTrayMenu
           ? TrayMenuWindow(
               windowService: locator<IWindowService>(),
@@ -1677,8 +1728,8 @@ class _MyAppState extends State<MyApp> with WindowListener {
             debugPrint('[Mobile] ✅ Device registered with FCM token');
           }
 
-          // Navigate to main mobile UI
-          debugPrint('[Mobile] Auth complete, showing main UI');
+          // Navigate to first-run setup (encryption + defaults) or main mobile UI
+          debugPrint('[Mobile] Auth complete, advancing UI');
           setState(() {
             _mobileAuthComplete = true;
           });
@@ -1686,7 +1737,19 @@ class _MyAppState extends State<MyApp> with WindowListener {
       );
     }
 
-    // Mobile main screen - show after auth complete
+    if (!_firstRunSetupComplete && !CloudConsentService.parentManaged.value) {
+      return FirstRunSetupScreen(
+        authService: locator<IAuthService>(),
+        encryptionService: EncryptionService.instance,
+        settingsService: locator<ISettingsService>(),
+        clipboardRepository: locator<IClipboardRepository>(),
+        isDesktop: false,
+        includeAccountStep: false,
+        onComplete: _completeFirstRunSetup,
+      );
+    }
+
+    // Mobile main screen - show after auth & first-run setup complete
     return const MobileMainScreen();
   }
 }

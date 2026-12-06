@@ -22,6 +22,7 @@ class AccountPromptStore {
   static const String _keySnoozedUntil = 'account_offer_snoozed_until';
   static const String _keyEncryptionSnoozedUntil =
       'encryption_offer_snoozed_until';
+  static const String _keyFirstRunSetupCompleted = 'first_run_setup_completed';
 
   /// How long "Not now" keeps the encryption offer away. Longer than the
   /// account one: declining an account is often "later", while declining
@@ -30,6 +31,16 @@ class AccountPromptStore {
 
   final SharedPreferences _prefs;
   final DateTime Function() _clock;
+
+  // ========== FIRST-RUN SETUP WIZARD ==========
+
+  /// Whether this install has finished or dismissed the post-consent first-run
+  /// setup wizard (quick start, optional encryption, and default preferences).
+  bool get isFirstRunSetupCompleted =>
+      _prefs.getBool(_keyFirstRunSetupCompleted) ?? false;
+
+  Future<void> markFirstRunSetupCompleted() =>
+      _prefs.setBool(_keyFirstRunSetupCompleted, true);
 
   // ========== PHONE LINKED BY QR ==========
 
@@ -81,4 +92,22 @@ bool canSkipMobileWelcome(User? user, {required String? linkedGuestUserId}) {
   if (user == null) return false;
   if (!user.isAnonymous) return true;
   return user.id == linkedGuestUserId;
+}
+
+/// Whether the adult first-run setup wizard (optional encryption & defaults)
+/// should appear on this launch.
+///
+/// Skipped for parent-managed accounts (which have their own mandatory
+/// passphrase gate in CloudAccessGuard), silent login-item starts, completed
+/// installs, and existing desktop installs that have already sent clips.
+bool shouldShowFirstRunSetup({
+  required bool completed,
+  required bool parentManaged,
+  required bool launchedAtStartup,
+  required bool hasSent,
+}) {
+  if (completed || parentManaged || launchedAtStartup || hasSent) {
+    return false;
+  }
+  return true;
 }
