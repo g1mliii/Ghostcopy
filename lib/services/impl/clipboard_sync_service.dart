@@ -131,6 +131,7 @@ class ClipboardSyncService implements IClipboardSyncService {
 
   // Polling mode state
   Timer? _pollingTimer;
+  Duration? _pollingInterval;
   bool _isPolling = false;
 
   /// A follow-up requested while a poll was running, such as a catch-up on
@@ -268,7 +269,30 @@ class ClipboardSyncService implements IClipboardSyncService {
     debugPrint('[ClipboardSyncService] Initialized');
   }
 
-  /// Subscribe to real-time clipboard updates from Supabase
+  /// Topic name for private clipboard broadcasts for [userId].
+  static String broadcastTopic(String userId) => 'clipboard:$userId';
+
+  /// Unwrap the `record` map from a Supabase Realtime Broadcast payload.
+  ///
+  /// Handles both the Phoenix envelope (`{event, type, payload: {record: ...}}`)
+  /// and direct payloads (`{record: ...}`). Returns null if no record map is
+  /// present (for example on DELETE events).
+  @visibleForTesting
+  static Map<String, dynamic>? extractBroadcastRecord(
+    Map<String, dynamic> payload,
+  ) {
+    final nested = payload['payload'];
+    final body = nested is Map<Object?, Object?>
+        ? Map<String, dynamic>.from(nested)
+        : payload;
+    final record = body['record'];
+    if (record is Map<Object?, Object?>) {
+      return Map<String, dynamic>.from(record);
+    }
+    return null;
+  }
+
+  /// Subscribe to real-time clipboard updates from Supabase via private Broadcast.
   void _subscribeToRealtimeUpdates() {
     final userId = _supabaseClient.auth.currentUser?.id;
     if (userId == null) {
@@ -286,21 +310,17 @@ class ClipboardSyncService implements IClipboardSyncService {
     final generation = ++_realtimeGeneration;
     _realtimeJoinStartedAt = clock.now();
     _realtimeChannel = _supabaseClient
-        .channel('clipboard_changes')
-        .onPostgresChanges(
-          event: PostgresChangeEvent.insert,
-          schema: 'public',
-          table: 'clipboard',
-          filter: PostgresChangeFilter(
-            type: PostgresChangeFilterType.eq,
-            column: 'user_id',
-            value: userId,
-          ),
+        .channel(
+          broadcastTopic(userId),
+          opts: const RealtimeChannelConfig(private: true),
+        )
+        .onBroadcast(
+          event: 'INSERT',
           callback: (payload) {
-            debugPrint(
-              '[ClipboardSyncService] Realtime update received: ${payload.eventType}',
-            );
-            handleRealtimeInsert(payload.newRecord);
+            final record = extractBroadcastRecord(payload);
+            if (record == null) return;
+            debugPrint('[ClipboardSyncService] Realtime broadcast INSERT');
+            handleRealtimeInsert(record);
           },
         )
         .subscribe(
@@ -308,7 +328,7 @@ class ClipboardSyncService implements IClipboardSyncService {
               _onRealtimeStatus(generation, status, error, userId),
         );
 
-    debugPrint('[ClipboardSyncService] Realtime subscription active');
+    debugPrint('[ClipboardSyncService] Realtime broadcast subscription active');
   }
 
   /// React to the channel's own view of its health.
@@ -1730,11 +1750,16 @@ class ClipboardSyncService implements IClipboardSyncService {
     if (_baselineReady) unawaited(_pollForNewClipboards(queueIfBusy: true));
   }
 
-  /// Start polling mode
+  /// Start polling mode (or reschedule if the requested [interval] changed).
   @override
   void startPolling({Duration interval = const Duration(minutes: 5)}) {
-    if (_pollingTimer != null) return; // Already polling
+    if (_pollingTimer != null) {
+      if (_pollingInterval == interval) return; // Already polling at this rate
+      _pollingTimer!.cancel();
+      _pollingTimer = null;
+    }
 
+    _pollingInterval = interval;
     debugPrint('[ClipboardSync] 🔄 Starting polling mode (every $interval)');
 
     _pollingTimer = Timer.periodic(interval, (_) async {
@@ -1750,6 +1775,7 @@ class ClipboardSyncService implements IClipboardSyncService {
     debugPrint('[ClipboardSync] 🛑 Stopping polling mode');
     _pollingTimer?.cancel();
     _pollingTimer = null;
+    _pollingInterval = null;
   }
 
   /// Reinitialize realtime subscription with new user ID
