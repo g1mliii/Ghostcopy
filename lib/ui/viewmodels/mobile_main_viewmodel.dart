@@ -349,32 +349,28 @@ class MobileMainViewModel extends ChangeNotifier {
         return null;
       }
 
-      String displayText;
-      if (clipboardContent.hasImage) {
-        final mimeType = clipboardContent.mimeType ?? 'unknown';
-        final sizeKB = (clipboardContent.imageBytes?.length ?? 0) / 1024;
-        displayText =
-            '[Image: ${mimeType.split('/').last} (${sizeKB.toStringAsFixed(1)}KB)]';
-        debugPrint(
-          '[MobileMainVM] Auto-pasted image: $mimeType, ${sizeKB.toStringAsFixed(1)}KB',
-        );
-      } else if (clipboardContent.hasHtml) {
-        displayText = clipboardContent.html ?? '';
-        debugPrint(
-          '[MobileMainVM] Auto-pasted HTML: ${displayText.length} chars',
-        );
-      } else if (clipboardContent.hasFile) {
-        displayText =
-            '[File: ${clipboardContent.filename} (${clipboardContent.fileBytes?.length} bytes)]';
-        debugPrint(
-          '[MobileMainVM] Auto-pasted file: ${clipboardContent.filename}',
-        );
-      } else {
-        displayText = clipboardContent.text ?? '';
-        debugPrint(
-          '[MobileMainVM] Auto-pasted text: ${displayText.length} chars',
-        );
-      }
+      final displayText = switch (clipboardContent) {
+        ImageClipboardContent(:final mimeType, :final imageBytes) => () {
+          final sizeKB = imageBytes.length / 1024;
+          debugPrint(
+            '[MobileMainVM] Auto-pasted image: $mimeType, ${sizeKB.toStringAsFixed(1)}KB',
+          );
+          return '[Image: ${mimeType.split('/').last} (${sizeKB.toStringAsFixed(1)}KB)]';
+        }(),
+        HtmlClipboardContent(:final html) => () {
+          debugPrint('[MobileMainVM] Auto-pasted HTML: ${html.length} chars');
+          return html;
+        }(),
+        FileClipboardContent(:final filename, :final fileBytes) => () {
+          debugPrint('[MobileMainVM] Auto-pasted file: $filename');
+          return '[File: $filename (${fileBytes.length} bytes)]';
+        }(),
+        TextClipboardContent(:final text) => () {
+          debugPrint('[MobileMainVM] Auto-pasted text: ${text.length} chars');
+          return text;
+        }(),
+        EmptyClipboardContent() || UnavailableClipboardContent() => '',
+      };
 
       if (displayText.isNotEmpty) {
         _clipboardContent = clipboardContent;

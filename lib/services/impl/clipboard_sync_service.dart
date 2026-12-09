@@ -1168,58 +1168,57 @@ class ClipboardSyncService implements IClipboardSyncService {
         }
       }
 
-      // Auto-send based on content type
-      if (clipboardContent.hasFile) {
-        debugPrint(
-          '[ClipboardSyncService] Auto-sending file: ${clipboardContent.filename} (${clipboardContent.fileBytes!.length} bytes)',
-        );
-        await _autoSendFile(
-          clipboardContent.fileBytes!,
-          clipboardContent.filename!,
-          clipboardContent.mimeType,
-          manual: manual,
-        );
-      } else if (clipboardContent.hasImage) {
-        debugPrint(
-          '[ClipboardSyncService] Auto-sending image: ${clipboardContent.imageBytes!.length} bytes (${clipboardContent.mimeType})',
-        );
-        await _autoSendImage(
-          clipboardContent.imageBytes!,
-          clipboardContent.mimeType!,
-          manual: manual,
-        );
-      } else if (manual && clipboardContent.hasHtml) {
-        await _autoSend(
-          noun: 'HTML',
-          manual: manual,
-          contentHash: contentHash,
-          insert: (context) => _clipboardRepository.insertRichText(
-            userId: context.userId,
-            deviceType: context.deviceType,
-            deviceName: context.deviceName,
-            content: clipboardContent.html!,
-            format: RichTextFormat.html,
-            targetDeviceTypes: context.targetDeviceTypes,
-          ),
-          message: (targets) => 'Sent HTML to $targets',
-          failureMessage: 'Could not send HTML',
-          // The readable text, when it was derived and screened above;
-          // otherwise the HTML, which is converted and screened only if an
-          // integration is on.
-          afterInsert: (context) => _fireIntegrations(
-            content: readableHtml ?? clipboardContent.html!,
-            deviceType: context.deviceType,
-            direction: 'sent',
-            isHtml: readableHtml == null,
-            screened: readableHtml != null,
-          ),
-        );
-      } else if (clipboardContent.hasText) {
-        final textContent = clipboardContent.text!;
-        debugPrint(
-          '[ClipboardSyncService] Auto-sending text (${textContent.length} chars)',
-        );
-        await _autoSendClipboard(textContent, manual: manual);
+      // Auto-send based on sealed content variant.
+      switch (clipboardContent) {
+        case FileClipboardContent(
+          :final fileBytes,
+          :final filename,
+          :final mimeType,
+        ):
+          debugPrint(
+            '[ClipboardSyncService] Auto-sending file: $filename (${fileBytes.length} bytes)',
+          );
+          await _autoSendFile(fileBytes, filename, mimeType, manual: manual);
+        case ImageClipboardContent(:final imageBytes, :final mimeType):
+          debugPrint(
+            '[ClipboardSyncService] Auto-sending image: ${imageBytes.length} bytes ($mimeType)',
+          );
+          await _autoSendImage(imageBytes, mimeType, manual: manual);
+        case HtmlClipboardContent(:final html) when manual:
+          await _autoSend(
+            noun: 'HTML',
+            manual: manual,
+            contentHash: contentHash,
+            insert: (context) => _clipboardRepository.insertRichText(
+              userId: context.userId,
+              deviceType: context.deviceType,
+              deviceName: context.deviceName,
+              content: html,
+              format: RichTextFormat.html,
+              targetDeviceTypes: context.targetDeviceTypes,
+            ),
+            message: (targets) => 'Sent HTML to $targets',
+            failureMessage: 'Could not send HTML',
+            // The readable text, when it was derived and screened above;
+            // otherwise the HTML, which is converted and screened only if an
+            // integration is on.
+            afterInsert: (context) => _fireIntegrations(
+              content: readableHtml ?? html,
+              deviceType: context.deviceType,
+              direction: 'sent',
+              isHtml: readableHtml == null,
+              screened: readableHtml != null,
+            ),
+          );
+        case HtmlClipboardContent(:final text):
+        case TextClipboardContent(:final text):
+          debugPrint(
+            '[ClipboardSyncService] Auto-sending text (${text.length} chars)',
+          );
+          await _autoSendClipboard(text, manual: manual);
+        case EmptyClipboardContent():
+        case UnavailableClipboardContent():
+          break;
       }
     } on Exception catch (e) {
       debugPrint('[ClipboardSyncService] Clipboard check failed: $e');
@@ -1232,30 +1231,30 @@ class ClipboardSyncService implements IClipboardSyncService {
   /// Calculate hash for clipboard content (text or image)
   /// Uses partial hash for large content (>1MB) to reduce CPU usage (Fix #13)
   String _calculateClipboardContentHash(ClipboardContent content) {
-    if (content.hasImage) {
-      final bytes = content.imageBytes!;
-      // Use partial hash for large images (>1MB)
-      if (bytes.length > 1024 * 1024) {
-        return _partialHash(bytes);
-      }
-      return md5.convert(bytes).toString();
-    } else if (content.hasFile) {
-      final bytes = content.fileBytes!;
-      // Use partial hash for large files (>1MB)
-      if (bytes.length > 1024 * 1024) {
-        return _partialHash(bytes);
-      }
-      return md5.convert(bytes).toString();
-    } else if (content.hasText) {
-      final text = content.text!;
-      // Use partial hash for large text (>1MB)
-      if (text.length > 1024 * 1024) {
-        final bytes = utf8.encode(text);
-        return _partialHash(bytes);
-      }
-      return md5.convert(utf8.encode(text)).toString();
-    }
-    return '';
+    return switch (content) {
+      ImageClipboardContent(imageBytes: final bytes) when bytes.isNotEmpty =>
+        bytes.length > 1024 * 1024
+            ? _partialHash(bytes)
+            : md5.convert(bytes).toString(),
+      FileClipboardContent(fileBytes: final bytes) when bytes.isNotEmpty =>
+        bytes.length > 1024 * 1024
+            ? _partialHash(bytes)
+            : md5.convert(bytes).toString(),
+      HtmlClipboardContent(:final text) when text.isNotEmpty =>
+        text.length > 1024 * 1024
+            ? _partialHash(utf8.encode(text))
+            : md5.convert(utf8.encode(text)).toString(),
+      TextClipboardContent(:final text) when text.isNotEmpty =>
+        text.length > 1024 * 1024
+            ? _partialHash(utf8.encode(text))
+            : md5.convert(utf8.encode(text)).toString(),
+      EmptyClipboardContent() ||
+      UnavailableClipboardContent() ||
+      ImageClipboardContent() ||
+      FileClipboardContent() ||
+      HtmlClipboardContent() ||
+      TextClipboardContent() => '',
+    };
   }
 
   /// Calculate partial hash for large content, much faster than hashing
