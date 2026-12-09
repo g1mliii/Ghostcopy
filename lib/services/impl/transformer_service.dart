@@ -275,7 +275,14 @@ String _formatJwtExpirationSync(Map<String, dynamic> payload) {
         ? expField
         : int.tryParse(expField.toString()) ?? 0;
 
-    if (expirationSeconds == 0) {
+    // Dart DateTime supports milliseconds in [-8.64e15, 8.64e15], i.e.
+    // seconds in [-8.64e12, 8.64e12]. Check bounds before multiplying by 1000
+    // so an out-of-range exp claim (e.g. milliseconds instead of seconds)
+    // cannot overflow or throw an uncaught RangeError.
+    const maxEpochSeconds = 8640000000000;
+    if (expirationSeconds == 0 ||
+        expirationSeconds < -maxEpochSeconds ||
+        expirationSeconds > maxEpochSeconds) {
       return ' Invalid expiration timestamp';
     }
 
