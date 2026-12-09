@@ -37,7 +37,6 @@ class MediaMemoryCache {
   int _currentBytes = 0;
 
   int get currentBytes => _currentBytes;
-  int get entryCount => _entries.length;
 
   Uint8List? get(String storagePath) {
     final hit = _entries.remove(storagePath);

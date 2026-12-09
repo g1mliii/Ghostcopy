@@ -24,11 +24,6 @@ abstract class IGameModeService {
   /// Requirement 6.3: Display queued notifications in sequence when deactivated
   void setNotificationCallback(NotificationCallback? callback);
 
-  /// Flush all queued notifications and return them
-  ///
-  /// This is called internally when deactivating Game Mode
-  List<ClipboardItem> flushQueue();
-
   /// Dispose and clean up resources
   void dispose();
 }

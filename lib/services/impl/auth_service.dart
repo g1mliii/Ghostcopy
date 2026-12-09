@@ -1039,20 +1039,6 @@ class AuthService implements IAuthService {
     }
   }
 
-  @override
-  Future<bool> resetPassword(String newPassword) async {
-    try {
-      // Update the user's password after they've clicked the reset link
-      // Supabase automatically validates the reset token from the deep link
-      await _client.auth.updateUser(UserAttributes(password: newPassword));
-      debugPrint('[AuthService] Password reset successfully');
-      return true;
-    } on AuthException catch (e) {
-      debugPrint('[AuthService] Password reset failed: ${e.message}');
-      return false;
-    }
-  }
-
   /// Drop everything this device holds for the account being left.
   Future<void> _clearLocalAccountState() async {
     // Reset encryption and repository state before signing out
@@ -1337,20 +1323,6 @@ class AuthService implements IAuthService {
       }
     } on Exception catch (e) {
       debugPrint('[AuthService] Previous account cleanup failed: $e');
-    }
-  }
-
-  @override
-  Future<void> cleanupOldAccountData(String oldUserId) async {
-    try {
-      await _client.rpc<void>(
-        'cleanup_user_data',
-        params: {'p_user_id': oldUserId},
-      );
-      debugPrint('[AuthService] ✅ Cleaned up old account data for: $oldUserId');
-    } on Object catch (e) {
-      debugPrint('[AuthService] ❌ Failed to cleanup old account: $e');
-      // Don't throw - cleanup is best-effort, don't block sign-in
     }
   }
 

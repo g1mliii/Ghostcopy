@@ -104,9 +104,6 @@ class SpotlightViewModel extends ChangeNotifier {
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
 
-  bool _isDragOver = false;
-  bool get isDragOver => _isDragOver;
-
   // Rate limiting for manual sends
   DateTime? _lastSendTime;
   static const Duration _minSendInterval = Duration(milliseconds: 500);
@@ -487,25 +484,10 @@ class SpotlightViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Set drag over state
-  void setDragOver({required bool isDragOver}) {
-    if (_isDragOver == isDragOver) return;
-    _isDragOver = isDragOver;
-    notifyListeners();
-  }
-
   /// Set file picker open state
   void setFilePickerOpen({required bool isOpen}) {
     if (_isFilePickerOpen == isOpen) return;
     _isFilePickerOpen = isOpen;
-    notifyListeners();
-  }
-
-  /// Clear error message
-  void clearError() {
-    _errorMessage = null;
-    _errorClearTimer?.cancel();
-    _errorClearTimer = null;
     notifyListeners();
   }
 

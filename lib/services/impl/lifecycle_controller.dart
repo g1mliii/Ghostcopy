@@ -59,10 +59,6 @@ class LifecycleController implements ILifecycleController {
   @override
   ConnectionMode get connectionMode => _connectionMode;
 
-  @override
-  Stream<ConnectionMode> get connectionModeStream =>
-      _connectionModeController.stream;
-
   // ========== POWER STATE (System State) ==========
 
   PowerState _powerState = PowerState.awake;

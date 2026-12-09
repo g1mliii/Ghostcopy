@@ -86,7 +86,6 @@ class GhostColors {
   static final _surfaceAlpha95 = _alphaPair(Colors.white, _darkSurface, 0.95);
   static final _textMutedAlpha30 = _alphaPair(_lightMuted, _darkMuted, 0.3);
   static final _textMutedAlpha50 = _alphaPair(_lightMuted, _darkMuted, 0.5);
-  static final _textMutedAlpha60 = _alphaPair(_lightMuted, _darkMuted, 0.6);
   static final _textMutedAlpha70 = _alphaPair(_lightMuted, _darkMuted, 0.7);
   static final _glassBorderAlpha30 = _alphaPair(
     _lightGlassBorder,
@@ -103,7 +102,6 @@ class GhostColors {
   // Placeholder and disabled text variants
   static Color get textMutedAlpha30 => _pick(_textMutedAlpha30);
   static Color get textMutedAlpha50 => _pick(_textMutedAlpha50);
-  static Color get textMutedAlpha60 => _pick(_textMutedAlpha60);
   static Color get textMutedAlpha70 => _pick(_textMutedAlpha70);
 
   // Cached error alpha variants

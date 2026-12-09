@@ -101,9 +101,6 @@ abstract class ILifecycleController {
   /// Current connection mode (realtime/polling/paused)
   ConnectionMode get connectionMode;
 
-  /// Stream of connection mode changes
-  Stream<ConnectionMode> get connectionModeStream;
-
   /// Switch to realtime mode (WebSocket)
   void switchToRealtime();
 

@@ -62,7 +62,6 @@ import 'services/notification_service.dart';
 import 'services/obsidian_service.dart';
 import 'services/packaged_app_data.dart';
 import 'services/public_backend_config.dart';
-import 'services/push_notification_service.dart';
 import 'services/reinstall_keychain_reset.dart';
 import 'services/security_service.dart';
 import 'services/settings_service.dart';
@@ -562,7 +561,6 @@ Future<void> _appMain(
     // Initialize stateless utility services (singletons for consistency)
     final securityService = SecurityService();
     final transformerService = TransformerService();
-    final pushNotificationService = PushNotificationService();
     final urlShortenerService = UrlShortenerService();
     final webhookService = WebhookService();
     final obsidianService = ObsidianService();
@@ -571,7 +569,6 @@ Future<void> _appMain(
     locator
       ..registerSingleton<ISecurityService>(securityService)
       ..registerSingleton<ITransformerService>(transformerService)
-      ..registerSingleton<IPushNotificationService>(pushNotificationService)
       ..registerSingleton<IUrlShortenerService>(urlShortenerService)
       ..registerSingleton<IWebhookService>(webhookService)
       ..registerSingleton<IObsidianService>(obsidianService);
@@ -1369,8 +1366,8 @@ class _MyAppState extends State<MyApp> with WindowListener {
       } on Object catch (_) {
         // Ignore if not initialized
       }
-      // Note: securityService, transformerService, pushNotificationService
-      // are stateless and don't need disposal
+      // Note: securityService and transformerService are stateless and
+      // don't need disposal
     } else {
       // Mobile disposal
 

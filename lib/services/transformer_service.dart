@@ -7,11 +7,6 @@ class ContentDetectionResult {
 
   final TransformerContentType type;
   final Map<String, dynamic>? metadata; // e.g., {"valid": true, "length": 123}
-
-  bool get isTransformable =>
-      type == TransformerContentType.json ||
-      type == TransformerContentType.jwt ||
-      type == TransformerContentType.hexColor;
 }
 
 /// Transformation result with enhanced content
