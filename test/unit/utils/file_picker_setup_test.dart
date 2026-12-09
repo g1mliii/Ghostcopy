@@ -63,11 +63,11 @@ void main() {
       );
       if (hasFileEntitlement) continue;
       expect(
-        File('lib/main.dart').readAsStringSync(),
+        File('lib/app/app_startup.dart').readAsStringSync(),
         contains('prepareFilePicker(isMacOS: Platform.isMacOS)'),
         reason:
             '$name.entitlements has no user-selected-files entitlement, so '
-            'file_picker refuses every panel unless main() skips its check',
+            'file_picker refuses every panel unless startup skips its check',
       );
     }
   });
