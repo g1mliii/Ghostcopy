@@ -58,6 +58,10 @@ Each entry should include:
   request. Related: an RLS `WITH CHECK` failure returns 42501/401, not the 400 a column
   constraint gives, so tightening a policy can silently change the status codes a client
   branches on.
+- **Automated check**: `test/backend/rls_contract_test.mjs` (`npm test --prefix test/backend`)
+  verifies both own-row happy paths and cross-user/role denial on `clipboard`, `devices`,
+  `mobile_link_tokens`, `cloud_authorizations`, and `private.*` consent tables; the general
+  rule to test happy paths on new endpoints remains a judgment rule.
 
 
 ### 2026-09-16 - Called a build green because the .app directory existed
@@ -306,6 +310,13 @@ Each entry should include:
   than silently abandon the remaining setup. Also: `level: fatal` in Sentry
   means the error reached an unhandled-error handler, not that the process
   died. Check whether it did.
+- **Automated check**: `test/unit/app/app_startup_test.dart` and
+  `test/unit/services/startup_resilience_test.dart` verify `AppStartup` failure
+  isolation (`PackagedAppDataRecoveryException`, `startAuthAndDevice`,
+  `syncAutoStart`, `recoverSession`); `test/linux/startup_smoke_test.py` (in
+  `.github/workflows/build-check.yml`) launches the real Linux release binary
+  offline and without a session bus/keyring and fails on early exit or
+  uncaught-error output.
 
 ### 2026-09-25 - A checked return that was never checked
 
@@ -326,6 +337,11 @@ Each entry should include:
   the call was made to obtain, and fail at that point - an error raised where
   it happened names the right subsystem, which an error raised downstream
   never does.
+- **Automated check**: `test/unit/services/startup_resilience_test.dart`
+  enforces that `startAuthAndDevice` checks `authService.currentUser` before
+  calling `registerCurrentDevice()` (existing `auth_service_no_session_test.dart`
+  guards `AuthService.initialize()`). Checking return values on new SDK calls
+  remains a judgment rule.
 
 ### 2026-09-25 - Told the user to copy a command that reads the clipboard
 
@@ -448,3 +464,10 @@ Each entry should include:
   no. Never put the probe and the subscription on the same `DBusClient`
   after a failed connect: a client whose first `_connect` threw keeps its
   completer and waits forever on every later call.
+- **Automated check**: `test/linux/startup_smoke_test.py` (`no-session-bus` and
+  `session-bus-no-keyring` scenarios, run in `.github/workflows/build-check.yml`)
+  launches the real Linux release binary under Xvfb without a session bus and
+  fails on any uncaught `SocketException` or crash. `discarded_futures` in
+  `analysis_options.yaml` (`flutter analyze`) prevents accidental unawaited
+  futures inside synchronous functions in repo Dart code (not third-party
+  packages such as `package:dbus`).

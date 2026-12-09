@@ -1,6 +1,8 @@
 # AGENTS.md
 
-Guide for coding agents working in the GhostCopy Flutter codebase.
+Canonical Dart/Flutter code style, linting, performance, and standard command reference for coding agents working in the GhostCopy codebase.
+
+For GhostCopy architecture, ViewModel patterns, environment setup, platform-specific release quirks (including macOS Cargokit flags and Windows MSIX), and database schema, see [`CLAUDE.md`](CLAUDE.md). For workflow and incident history, see [`docs/workflow.md`](docs/workflow.md) and [`tasks/lessons.md`](tasks/lessons.md).
 
 ## Build & Test Commands
 
@@ -14,9 +16,8 @@ flutter run -d macos
 flutter run -d android
 flutter run -d ios
 
-# Build release
+# Build release (for macOS, see CLAUDE.md for required Cargokit env vars)
 flutter build windows
-flutter build macos
 flutter build apk
 flutter build ios
 
@@ -24,13 +25,13 @@ flutter build ios
 flutter test
 
 # Run single test file
-flutter test test/widget_test.dart
+flutter test test/unit/services/transformer_service_test.dart
 
-# Analyze code (enforces linting rules)
+# Analyze code (enforces linting rules, including discarded_futures)
 flutter analyze
 
-# Format code
-dart format lib test
+# Format code (CI checks lib, test, and packages)
+dart format --output=none --set-exit-if-changed lib test packages
 ```
 
 ## Code Style Guidelines

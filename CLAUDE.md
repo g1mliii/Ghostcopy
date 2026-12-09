@@ -6,7 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **See [`docs/workflow.md`](docs/workflow.md)** for complete workflow orchestration, operating principles, task management, and engineering best practices.
 
+**Code style, linting, and performance conventions are defined canonically in [`AGENTS.md`](AGENTS.md)** (including import ordering, strict typing, error handling, `[paramName]` doc-comment rules checked by PR review bots, compute isolates, and `RepaintBoundary` guidance). Read `AGENTS.md` before writing Dart code.
+
 **Key supporting files:**
+- [`AGENTS.md`](AGENTS.md) - Canonical Dart/Flutter code style, standard commands, and performance rules
 - [`tasks/todo.md`](tasks/todo.md) - Current work and task tracking
 - [`tasks/lessons.md`](tasks/lessons.md) - Lessons learned from mistakes and corrections
 
@@ -17,21 +20,11 @@ GhostCopy is a cross-platform clipboard synchronization tool built with Flutter.
 
 ## Build & Development Commands
 
+For standard Flutter build, format, analyze, and test commands, see [`AGENTS.md`](AGENTS.md#build--test-commands).
+
+**Platform-specific release notes:**
+
 ```bash
-# Get dependencies
-flutter pub get
-
-# Run on specific platform
-flutter run -d windows
-flutter run -d macos
-flutter run -d android
-flutter run -d ios
-
-# Build release
-flutter build windows
-flutter build apk
-flutter build ios
-
 # macOS needs these two, or Cargokit fails at exit 101 compiling
 # super_native_extensions before any Swift is built: a stripped Rust
 # proc-macro dylib will not load on newer macOS toolchains. A bare
@@ -39,18 +32,15 @@ flutter build ios
 CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_DEBUG=true CARGO_PROFILE_RELEASE_STRIP=none \
   flutter build macos --release
 
-# For an actual release, use the script instead - it exports those, archives
+# For an actual macOS release, use the script instead - it exports those, archives
 # and exports with the Developer ID profile, notarizes, staples and packages.
 installer/macos/build-release.sh NOTARY_KEYCHAIN_PROFILE
 
-# Run tests
-flutter test
+# Backend & RLS contract tests (PostgreSQL/WASM via PGlite; never touches prod)
+npm test --prefix test/backend
 
-# Run single test file
-flutter test test/unit/services/transformer_service_test.dart
-
-# Analyze code
-flutter analyze
+# Linux degraded-environment startup smoke test (after bash tool/build_linux.sh)
+python3 test/linux/startup_smoke_test.py build/linux/x64/release/bundle/ghostcopy
 ```
 
 ## Architecture
@@ -156,9 +146,14 @@ test/
 
 ## Testing
 
-- **Framework**: `flutter_test` + `glados` for property-based testing
-- **Property tests**: Minimum 100 iterations, tag with `**Feature: ghostcopy, Property N: description**`
-- Use `const` widgets where possible to reduce rebuilds
+See [`AGENTS.md`](AGENTS.md#testing) for unit, mocking, and `glados` property-based testing rules.
+
+### Automated Guards
+- **UI import boundary**: `test/unit/architecture/ui_import_boundary_test.dart` rejects new `package:supabase_flutter` or `lib/repositories/` imports under `lib/ui/`.
+- **Discarded futures**: `discarded_futures` is enabled in `analysis_options.yaml` (`flutter analyze`).
+- **Property tests**: `test/property/` (`glados`, ≥100 iterations) and `tool/test_linux_update.py` (`version_key` ordering).
+- **RLS contract tests**: `test/backend/rls_contract_test.mjs` (`npm test --prefix test/backend`).
+- **Linux degraded-env smoke test**: `test/linux/startup_smoke_test.py` (wired into `.github/workflows/build-check.yml`).
 
 ### Mobile-Specific Testing
 - **Memory Profiling**: Test notification listeners and app backgrounding/foregrounding scenarios
