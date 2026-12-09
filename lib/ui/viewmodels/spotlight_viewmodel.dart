@@ -802,37 +802,34 @@ class SpotlightViewModel extends ChangeNotifier {
         },
       );
 
-      if (content.hasImage) {
-        _clipboardContent = content;
-        _content = ''; // Clear text when image is pasted
-        notifyListeners();
-        debugPrint('[SpotlightVM] Populated image from clipboard');
-        return content;
-      } else if (content.hasFile) {
-        _clipboardContent = content;
-        _content = ''; // Clear text when file is pasted
-        notifyListeners();
-        debugPrint(
-          '[SpotlightVM] Populated file from clipboard: ${content.filename}',
-        );
-        return content;
-      } else if (content.hasHtml) {
-        _clipboardContent = content;
-        _content = content.text ?? ''; // Show plaintext preview
-        notifyListeners();
-        debugPrint('[SpotlightVM] Populated HTML from clipboard');
-        return content;
-      } else if (content.hasText) {
-        _clipboardContent = null; // Clear rich content
-        final text = content.text!;
-        _content = text;
-        _debouncedDetectContentType();
-        notifyListeners();
-        debugPrint('[SpotlightVM] Populated text from clipboard');
-        return content;
+      // Exhaustive, so a new kind of clipboard content is a compile error
+      // here. Every kind below is non-empty: empty returned above.
+      switch (content) {
+        case ImageClipboardContent():
+          _clipboardContent = content;
+          _content = ''; // Clear text when image is pasted
+          notifyListeners();
+          debugPrint('[SpotlightVM] Populated image from clipboard');
+        case FileClipboardContent(:final filename):
+          _clipboardContent = content;
+          _content = ''; // Clear text when file is pasted
+          notifyListeners();
+          debugPrint('[SpotlightVM] Populated file from clipboard: $filename');
+        case HtmlClipboardContent(:final text):
+          _clipboardContent = content;
+          _content = text; // Show plaintext preview
+          notifyListeners();
+          debugPrint('[SpotlightVM] Populated HTML from clipboard');
+        case TextClipboardContent(:final text):
+          _clipboardContent = null; // Clear rich content
+          _content = text;
+          _debouncedDetectContentType();
+          notifyListeners();
+          debugPrint('[SpotlightVM] Populated text from clipboard');
+        case EmptyClipboardContent() || UnavailableClipboardContent():
+          return null;
       }
-
-      return null;
+      return content;
     } on Exception catch (e) {
       debugPrint('[SpotlightVM] Failed to read clipboard: $e');
       return null;
