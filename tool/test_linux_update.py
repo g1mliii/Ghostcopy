@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import random
 import sys
 import tarfile
 import tempfile
@@ -209,6 +210,98 @@ class LinuxUpdateTest(unittest.TestCase):
         make_archive(archive, integration=integration)
         (download / 'release.json').write_text(json.dumps(manifest(archive)))
         return target, download
+
+
+class VersionOrderingPropertyTest(unittest.TestCase):
+    """**Feature: ghostcopy, Property 13: Linux updater version_key ordering is a strict total order**"""
+
+    @staticmethod
+    def _format_version(parts):
+        major, minor, patch_num, build = parts
+        return f'{major}.{minor}.{patch_num}+{build}'
+
+    def test_version_key_total_order_and_tuple_agreement(self):
+        rng = random.Random(20261209)
+        samples = [
+            (
+                rng.choice([0, 1, 2, 10, 99, rng.randint(0, 10000)]),
+                rng.choice([0, 1, 9, 10, 99, rng.randint(0, 10000)]),
+                rng.choice([0, 1, 9, 10, 99, rng.randint(0, 10000)]),
+                rng.choice([1, 2, 9, 10, 99, rng.randint(1, 10000)]),
+            )
+            for _ in range(250)
+        ]
+
+        # Round-trip agreement with (major, minor, patch, build) and irreflexivity.
+        for parts in samples:
+            version = self._format_version(parts)
+            key = updater.version_key(version)
+            self.assertEqual(key, parts)
+            self.assertFalse(key < key)
+            self.assertFalse(key > key)
+
+        # Antisymmetry, totality, and strict agreement with tuple ordering.
+        for i in range(len(samples)):
+            a_parts = samples[i]
+            b_parts = samples[(i + 1) % len(samples)]
+            c_parts = samples[(i + 2) % len(samples)]
+            ka = updater.version_key(self._format_version(a_parts))
+            kb = updater.version_key(self._format_version(b_parts))
+            kc = updater.version_key(self._format_version(c_parts))
+
+            # Exact trichotomy: one of <, ==, > holds.
+            self.assertEqual(sum([ka < kb, ka == kb, ka > kb]), 1)
+            # Agreement with numeric tuple ordering (never string lex ordering).
+            self.assertEqual(ka < kb, a_parts < b_parts)
+            self.assertEqual(ka == kb, a_parts == b_parts)
+            # Asymmetry.
+            if ka < kb:
+                self.assertFalse(kb < ka)
+                self.assertTrue(kb > ka)
+            # Transitivity across sorted triples.
+            triple = sorted([a_parts, b_parts, c_parts])
+            k0 = updater.version_key(self._format_version(triple[0]))
+            k1 = updater.version_key(self._format_version(triple[1]))
+            k2 = updater.version_key(self._format_version(triple[2]))
+            if k0 < k1 and k1 < k2:
+                self.assertTrue(k0 < k2)
+
+    def test_version_key_rejects_malformed_versions(self):
+        rng = random.Random(20261210)
+        invalid_candidates = [
+            '',
+            '1.0.0',
+            '1.0.0+0',
+            '01.0.0+1',
+            '1.01.0+1',
+            '1.0.01+1',
+            '1.0.0+01',
+            '1.0.0-rc1+1',
+            'v1.0.0+1',
+            '1.0.0+1\n',
+            ' 1.0.0+1',
+            '1.0.0.0+1',
+            '-1.0.0+1',
+        ]
+        for _ in range(150):
+            major = rng.randint(0, 50)
+            minor = rng.randint(0, 50)
+            patch_num = rng.randint(0, 50)
+            build = rng.randint(1, 50)
+            invalid_candidates.append(
+                rng.choice([
+                    f'0{major}.{minor}.{patch_num}+{build}',
+                    f'{major}.0{minor}.{patch_num}+{build}',
+                    f'{major}.{minor}.0{patch_num}+{build}',
+                    f'{major}.{minor}.{patch_num}+0{build}',
+                    f'{major}.{minor}.{patch_num}+0',
+                    f'{major}.{minor}.{patch_num}-beta+{build}',
+                    f'{major}.{minor}+{build}',
+                ])
+            )
+        for bad in invalid_candidates:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                updater.version_key(bad)
 
 
 if __name__ == '__main__':
