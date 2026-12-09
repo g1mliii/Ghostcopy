@@ -2,10 +2,18 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghostcopy/services/auth_service.dart';
-import 'package:ghostcopy/services/crash_reporting_service.dart';
+import 'package:ghostcopy/services/auto_start_service.dart';
 import 'package:ghostcopy/services/device_service.dart';
+import 'package:ghostcopy/services/settings_service.dart';
 import 'package:ghostcopy/startup/startup_recovery.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'recording_crash_reporter.dart';
+
+class _MockSettingsService extends Mock implements ISettingsService {}
+
+class _MockAutoStartService extends Mock implements IAutoStartService {}
 
 /// Both service interfaces are wide and this only exercises three members of
 /// them, so the doubles answer through noSuchMethod rather than stubbing
@@ -59,26 +67,8 @@ class _FakeDevice implements IDeviceService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _RecordingReporter implements ICrashReportingService {
-  final List<String> contexts = [];
-  final List<Object> errors = [];
-
-  @override
-  Future<void> run(FutureOr<void> Function() app) async => app();
-
-  @override
-  Future<void> reportHandled(
-    Object error,
-    StackTrace stackTrace, {
-    required String context,
-  }) async {
-    contexts.add(context);
-    errors.add(error);
-  }
-}
-
 /// A reporter whose send never completes, as one offline might not.
-class _HangingReporter extends _RecordingReporter {
+class _HangingReporter extends RecordingCrashReporter {
   @override
   Future<void> reportHandled(
     Object error,
@@ -103,7 +93,7 @@ void main() {
 
   group('optionalStep', () {
     test('a step that completes reports nothing and says so', () async {
-      final reporter = _RecordingReporter();
+      final reporter = RecordingCrashReporter();
       final ok = await StartupRecovery(
         reporter,
       ).optionalStep('step', () async {});
@@ -121,7 +111,7 @@ void main() {
       test(
         'a step throwing ${failure.runtimeType} is reported and absorbed',
         () async {
-          final reporter = _RecordingReporter();
+          final reporter = RecordingCrashReporter();
           final ok = await StartupRecovery(reporter).optionalStep(
             'register_current_device',
             () async => Error.throwWithStackTrace(failure, StackTrace.current),
@@ -147,7 +137,7 @@ void main() {
   test('the happy path initializes both and registers the device', () async {
     final auth = _FakeAuth(user: _someUser());
     final device = _FakeDevice();
-    final reporter = _RecordingReporter();
+    final reporter = RecordingCrashReporter();
 
     await StartupRecovery(reporter).startAuthAndDevice(auth, device);
 
@@ -167,7 +157,7 @@ void main() {
       final device = _FakeDevice(
         registerError: StateError('User not authenticated.'),
       );
-      final reporter = _RecordingReporter();
+      final reporter = RecordingCrashReporter();
 
       await StartupRecovery(reporter).startAuthAndDevice(auth, device);
 
@@ -183,7 +173,7 @@ void main() {
   test('an auth failure is reported and startup continues', () async {
     final auth = _FakeAuth(initError: AuthException('offline'));
     final device = _FakeDevice();
-    final reporter = _RecordingReporter();
+    final reporter = RecordingCrashReporter();
 
     await StartupRecovery(reporter).startAuthAndDevice(auth, device);
 
@@ -194,7 +184,7 @@ void main() {
   test('device init failing still lets auth finish, and is reported', () async {
     final auth = _FakeAuth(user: _someUser());
     final device = _FakeDevice(initError: StateError('no storage'));
-    final reporter = _RecordingReporter();
+    final reporter = RecordingCrashReporter();
 
     await StartupRecovery(reporter).startAuthAndDevice(auth, device);
 
@@ -207,7 +197,7 @@ void main() {
   test('a registration failure is reported and swallowed', () async {
     final auth = _FakeAuth(user: _someUser());
     final device = _FakeDevice(registerError: Exception('conflict'));
-    final reporter = _RecordingReporter();
+    final reporter = RecordingCrashReporter();
 
     await StartupRecovery(reporter).startAuthAndDevice(auth, device);
 
@@ -223,8 +213,70 @@ void main() {
     );
 
     await expectLater(
-      StartupRecovery(_RecordingReporter()).startAuthAndDevice(auth, device),
+      StartupRecovery(
+        RecordingCrashReporter(),
+      ).startAuthAndDevice(auth, device),
       completes,
+    );
+  });
+
+  group('StartupRecovery.syncAutoStart', () {
+    late _MockSettingsService settings;
+    late _MockAutoStartService autoStart;
+    late RecordingCrashReporter reporter;
+
+    setUp(() {
+      settings = _MockSettingsService();
+      autoStart = _MockAutoStartService();
+      reporter = RecordingCrashReporter();
+    });
+
+    test(
+      'enables system auto-start when saved preference is on and unlocked',
+      () async {
+        when(
+          () => settings.getAutoStartEnabled(),
+        ).thenAnswer((_) async => true);
+        when(() => autoStart.isEnabled()).thenAnswer((_) async => false);
+        when(
+          () => autoStart.lock(),
+        ).thenAnswer((_) async => AutoStartLock.none);
+        when(() => autoStart.enable()).thenAnswer((_) async => true);
+
+        await StartupRecovery(reporter).syncAutoStart(settings, autoStart);
+
+        verify(() => autoStart.enable()).called(1);
+        verifyNever(() => autoStart.disable());
+        expect(reporter.contexts, isEmpty);
+      },
+    );
+
+    test('does not toggle auto-start when locked by OS policy', () async {
+      when(() => settings.getAutoStartEnabled()).thenAnswer((_) async => true);
+      when(() => autoStart.isEnabled()).thenAnswer((_) async => false);
+      when(
+        () => autoStart.lock(),
+      ).thenAnswer((_) async => AutoStartLock.byPolicy);
+
+      await StartupRecovery(reporter).syncAutoStart(settings, autoStart);
+
+      verifyNever(() => autoStart.enable());
+      verifyNever(() => autoStart.disable());
+      expect(reporter.contexts, isEmpty);
+    });
+
+    test(
+      'reports auto-start sync errors and allows startup to continue',
+      () async {
+        when(
+          () => settings.getAutoStartEnabled(),
+        ).thenThrow(Exception('prefs unreadable'));
+
+        await StartupRecovery(reporter).syncAutoStart(settings, autoStart);
+
+        expect(reporter.contexts, ['auto_start_sync']);
+        expect(reporter.errors.single, isA<Exception>());
+      },
     );
   });
 }
@@ -258,7 +310,7 @@ void recoverySessionTests() {
     var recovered = 0;
 
     await StartupRecovery(
-      _RecordingReporter(),
+      RecordingCrashReporter(),
       recoveryBackoff: backoff,
     ).recoverSession(auth, device, onRecovered: () => recovered++);
 
@@ -274,7 +326,7 @@ void recoverySessionTests() {
     var recovered = 0;
 
     await StartupRecovery(
-      _RecordingReporter(),
+      RecordingCrashReporter(),
       recoveryBackoff: backoff,
     ).recoverSession(auth, device, onRecovered: () => recovered++);
 
@@ -290,7 +342,7 @@ void recoverySessionTests() {
     var recovered = 0;
 
     await StartupRecovery(
-      _RecordingReporter(),
+      RecordingCrashReporter(),
       recoveryBackoff: backoff,
     ).recoverSession(auth, device, onRecovered: () => recovered++);
 

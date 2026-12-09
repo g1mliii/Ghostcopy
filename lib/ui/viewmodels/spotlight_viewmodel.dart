@@ -805,30 +805,21 @@ class SpotlightViewModel extends ChangeNotifier {
       // Exhaustive, so a new kind of clipboard content is a compile error
       // here. Every kind below is non-empty: empty returned above.
       switch (content) {
-        case ImageClipboardContent():
+        case ImageClipboardContent() || FileClipboardContent():
           _clipboardContent = content;
-          _content = ''; // Clear text when image is pasted
-          notifyListeners();
-          debugPrint('[SpotlightVM] Populated image from clipboard');
-        case FileClipboardContent(:final filename):
-          _clipboardContent = content;
-          _content = ''; // Clear text when file is pasted
-          notifyListeners();
-          debugPrint('[SpotlightVM] Populated file from clipboard: $filename');
+          _content = ''; // An attachment replaces the text
         case HtmlClipboardContent(:final text):
           _clipboardContent = content;
           _content = text; // Show plaintext preview
-          notifyListeners();
-          debugPrint('[SpotlightVM] Populated HTML from clipboard');
         case TextClipboardContent(:final text):
           _clipboardContent = null; // Clear rich content
           _content = text;
           _debouncedDetectContentType();
-          notifyListeners();
-          debugPrint('[SpotlightVM] Populated text from clipboard');
         case EmptyClipboardContent() || UnavailableClipboardContent():
           return null;
       }
+      notifyListeners();
+      debugPrint('[SpotlightVM] Populated $content');
       return content;
     } on Exception catch (e) {
       debugPrint('[SpotlightVM] Failed to read clipboard: $e');

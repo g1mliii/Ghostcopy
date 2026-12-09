@@ -5,6 +5,8 @@ import 'package:ghostcopy/services/impl/transformer_service.dart';
 import 'package:ghostcopy/services/transformer_service.dart';
 import 'package:glados/glados.dart' hide expect, group, test;
 
+import '../support/jwt_fixture.dart';
+
 /// At least the 100 runs CLAUDE.md asks of every property test.
 final _explore = ExploreConfig(numRuns: 150);
 
@@ -43,15 +45,6 @@ final _exp = any.combine3(
   },
 );
 
-String _base64Url(Object json) =>
-    base64Url.encode(utf8.encode(jsonEncode(json))).replaceAll('=', '');
-
-/// A JWT whose payload carries [exp] when given, signed with junk: the
-/// transformer only reads it, it never verifies.
-String _jwt(Map<String, Object?> claims) =>
-    '${_base64Url({'alg': 'HS256', 'typ': 'JWT'})}.'
-    '${_base64Url(claims)}.c2lnbmF0dXJl';
-
 void main() {
   final service = TransformerService();
 
@@ -89,7 +82,7 @@ void main() {
       _exp,
       _explore,
     ).test('a token with any exp decodes to a preview', (subject, exp) async {
-      final token = _jwt({'sub': subject, 'exp': exp});
+      final token = fakeJwt({'sub': subject, 'exp': exp});
       final detected = await service.detectContentType(token);
       expect(detected.type, TransformerContentType.jwt);
 
@@ -101,7 +94,7 @@ void main() {
     Glados(_container, _explore).test('a token with any payload', (
       payload,
     ) async {
-      final token = _jwt({'data': payload});
+      final token = fakeJwt({'data': payload});
       final result = await service.transform(token, TransformerContentType.jwt);
       expect(result.error, isNull);
       expect(result.preview, contains('No expiration'));

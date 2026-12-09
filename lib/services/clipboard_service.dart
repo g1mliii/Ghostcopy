@@ -56,24 +56,22 @@ sealed class ClipboardContent {
   bool get isEmpty => !hasText && !hasHtml && !hasImage && !hasFile;
 
   @override
-  String toString() => switch (this) {
-    FileClipboardContent(:final bytes, :final filename, :final mimeType)
-        when bytes.isNotEmpty =>
-      'ClipboardContent(file: $filename, ${bytes.length} bytes, $mimeType)',
-    ImageClipboardContent(:final bytes, :final mimeType)
-        when bytes.isNotEmpty =>
-      'ClipboardContent(image: ${bytes.length} bytes, $mimeType)',
-    HtmlClipboardContent(:final html) when html.isNotEmpty =>
-      'ClipboardContent(html: ${html.length} chars)',
-    TextClipboardContent(:final text) when text.isNotEmpty =>
-      'ClipboardContent(text: ${text.length} chars)',
-    UnavailableClipboardContent() => 'ClipboardContent(unavailable)',
-    EmptyClipboardContent() ||
-    TextClipboardContent() ||
-    HtmlClipboardContent() ||
-    ImageClipboardContent() ||
-    FileClipboardContent() => 'ClipboardContent(empty)',
-  };
+  String toString() {
+    if (readFailed) return 'ClipboardContent(unavailable)';
+    if (isEmpty) return 'ClipboardContent(empty)';
+    return switch (this) {
+      FileClipboardContent(:final bytes, :final filename, :final mimeType) =>
+        'ClipboardContent(file: $filename, ${bytes.length} bytes, $mimeType)',
+      ImageClipboardContent(:final bytes, :final mimeType) =>
+        'ClipboardContent(image: ${bytes.length} bytes, $mimeType)',
+      HtmlClipboardContent(:final html) =>
+        'ClipboardContent(html: ${html.length} chars)',
+      TextClipboardContent(:final text) =>
+        'ClipboardContent(text: ${text.length} chars)',
+      EmptyClipboardContent() ||
+      UnavailableClipboardContent() => 'ClipboardContent(empty)',
+    };
+  }
 }
 
 /// Nothing on the clipboard.

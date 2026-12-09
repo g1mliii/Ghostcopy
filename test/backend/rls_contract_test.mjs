@@ -134,6 +134,9 @@ async function refused(tx, sql, params = [], message) {
   await tx.exec('ROLLBACK TO SAVEPOINT refused');
 }
 
+/// How many rows [sql] touched.
+const affected = async (tx, sql, params = []) => (await tx.query(sql, params)).affectedRows;
+
 const owners = async (tx, table) =>
   (await tx.query(`SELECT user_id FROM public.${table} ORDER BY user_id`)).rows.map((r) => r.user_id);
 
@@ -151,8 +154,8 @@ describe('clipboard', () => {
 
   test('A cannot update or delete B\'s clips, nor give A\'s to B', async () => {
     await as(A, async (tx) => {
-      assert.equal((await tx.query(`UPDATE public.clipboard SET content = 'x' WHERE user_id = $1`, [B])).affectedRows, 0);
-      assert.equal((await tx.query(`DELETE FROM public.clipboard WHERE user_id = $1`, [B])).affectedRows, 0);
+      assert.equal(await affected(tx, `UPDATE public.clipboard SET content = 'x' WHERE user_id = $1`, [B]), 0);
+      assert.equal(await affected(tx, `DELETE FROM public.clipboard WHERE user_id = $1`, [B]), 0);
       await refused(tx, `UPDATE public.clipboard SET user_id = $1 WHERE user_id = $2`, [B, A]);
     });
     const b = await db.query(`SELECT content FROM public.clipboard WHERE user_id = $1`, [B]);
@@ -163,8 +166,8 @@ describe('clipboard', () => {
     // No WHERE, and nothing read in SET: only the UPDATE and DELETE policies
     // decide which rows these touch, not the SELECT policy.
     await as(A, async (tx) => {
-      assert.equal((await tx.query(`UPDATE public.clipboard SET is_encrypted = false`)).affectedRows, 1);
-      assert.equal((await tx.query(`DELETE FROM public.clipboard`)).affectedRows, 1);
+      assert.equal(await affected(tx, `UPDATE public.clipboard SET is_encrypted = false`), 1);
+      assert.equal(await affected(tx, `DELETE FROM public.clipboard`), 1);
     });
   });
 
@@ -172,8 +175,8 @@ describe('clipboard', () => {
     await as(A, async (tx) => {
       await tx.query(`INSERT INTO public.clipboard(user_id, content, device_type)
         VALUES ($1, 'new', 'macos')`, [A]);
-      assert.equal((await tx.query(`UPDATE public.clipboard SET content = 'edited' WHERE user_id = $1`, [A])).affectedRows, 2);
-      assert.equal((await tx.query(`DELETE FROM public.clipboard WHERE user_id = $1`, [A])).affectedRows, 2);
+      assert.equal(await affected(tx, `UPDATE public.clipboard SET content = 'edited' WHERE user_id = $1`, [A]), 2);
+      assert.equal(await affected(tx, `DELETE FROM public.clipboard WHERE user_id = $1`, [A]), 2);
     });
   });
 
@@ -198,8 +201,8 @@ describe('devices (FCM tokens)', () => {
 
   test('A cannot take, change or delete B\'s token', async () => {
     await as(A, async (tx) => {
-      assert.equal((await tx.query(`UPDATE public.devices SET fcm_token = 'stolen' WHERE user_id = $1`, [B])).affectedRows, 0);
-      assert.equal((await tx.query(`DELETE FROM public.devices WHERE user_id = $1`, [B])).affectedRows, 0);
+      assert.equal(await affected(tx, `UPDATE public.devices SET fcm_token = 'stolen' WHERE user_id = $1`, [B]), 0);
+      assert.equal(await affected(tx, `DELETE FROM public.devices WHERE user_id = $1`, [B]), 0);
       await refused(tx, `UPDATE public.devices SET user_id = $1 WHERE user_id = $2`, [B, A]);
     });
     const b = await db.query(`SELECT fcm_token FROM public.devices WHERE user_id = $1`, [B]);
@@ -210,8 +213,8 @@ describe('devices (FCM tokens)', () => {
     // No WHERE, and nothing read in SET: only the UPDATE and DELETE policies
     // decide which rows these touch, not the SELECT policy.
     await as(A, async (tx) => {
-      assert.equal((await tx.query(`UPDATE public.devices SET last_active = now()`)).affectedRows, 1);
-      assert.equal((await tx.query(`DELETE FROM public.devices`)).affectedRows, 1);
+      assert.equal(await affected(tx, `UPDATE public.devices SET last_active = now()`), 1);
+      assert.equal(await affected(tx, `DELETE FROM public.devices`), 1);
     });
   });
 
@@ -252,8 +255,8 @@ describe('devices (FCM tokens)', () => {
     await as(A, async (tx) => {
       await tx.query(`INSERT INTO public.devices(user_id, device_type, device_name)
         VALUES ($1, 'ios', 'tablet')`, [A]);
-      assert.equal((await tx.query(`UPDATE public.devices SET device_name = 'renamed' WHERE user_id = $1`, [A])).affectedRows, 2);
-      assert.equal((await tx.query(`DELETE FROM public.devices WHERE user_id = $1`, [A])).affectedRows, 2);
+      assert.equal(await affected(tx, `UPDATE public.devices SET device_name = 'renamed' WHERE user_id = $1`, [A]), 2);
+      assert.equal(await affected(tx, `DELETE FROM public.devices WHERE user_id = $1`, [A]), 2);
     });
   });
 });
@@ -276,7 +279,7 @@ describe('mobile_link_tokens', () => {
     await as(A, async (tx) => {
       // No SELECT grant, so the WHERE cannot name a column; RLS still
       // scopes the delete to A's rows.
-      assert.equal((await tx.query(`DELETE FROM public.mobile_link_tokens`)).affectedRows, 1);
+      assert.equal(await affected(tx, `DELETE FROM public.mobile_link_tokens`), 1);
     });
     const left = await db.query(`SELECT user_id FROM public.mobile_link_tokens ORDER BY user_id`);
     assert.deepEqual(left.rows.map((r) => r.user_id), [A, B]); // rolled back

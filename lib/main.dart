@@ -1273,7 +1273,8 @@ class _MyAppState extends State<MyApp> with WindowListener {
 
     if (_isDesktop()) {
       // Cancel stream subscription to prevent memory leaks
-      // dispose() cannot wait, and nothing follows that needs it finished.
+      // dispose() cannot wait. These stay fire-and-forget as they always
+      // were; quitting does not wait for them either.
       unawaited(_powerEventSubscription?.cancel());
       _powerEventSubscription = null;
       unawaited(_gameModeMenuSub?.cancel());

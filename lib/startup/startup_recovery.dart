@@ -108,14 +108,18 @@ class StartupRecovery {
     ISettingsService settingsService,
     IAutoStartService autoStartService,
   ) => optionalStep('auto_start_sync', () async {
-    final autoStartEnabled = await settingsService.getAutoStartEnabled();
-    final systemAutoStartEnabled = await autoStartService.isEnabled();
+    // Future.wait, not a record's .wait: that wraps a failure in a
+    // ParallelWaitError, and the report should name the real one.
+    final [autoStartEnabled, systemAutoStartEnabled] = await Future.wait([
+      settingsService.getAutoStartEnabled(),
+      autoStartService.isEnabled(),
+    ]);
+    if (autoStartEnabled == systemAutoStartEnabled) return;
     // Not while Task Manager or a policy holds it: the request cannot change
-    // anything, so it only cost a blocking WinRT call on every launch - and
-    // once the user turned it back on in Task Manager, a saved "off" would
-    // undo that the next time the app started.
-    final autoStartLocked = await autoStartService.lock() != AutoStartLock.none;
-    if (autoStartLocked || autoStartEnabled == systemAutoStartEnabled) return;
+    // anything, so it only cost a blocking WinRT call - and once the user
+    // turned it back on in Task Manager, a saved "off" would undo that the
+    // next time the app started. Asked only when the two disagree.
+    if (await autoStartService.lock() != AutoStartLock.none) return;
     if (autoStartEnabled) {
       await autoStartService.enable();
     } else {

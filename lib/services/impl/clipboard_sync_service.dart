@@ -1232,25 +1232,20 @@ class ClipboardSyncService implements IClipboardSyncService {
 
   /// Calculate hash for clipboard content (text or image)
   /// Uses partial hash for large content (>1MB) to reduce CPU usage (Fix #13)
-  String _calculateClipboardContentHash(
-    ClipboardContent content,
-  ) => switch (content) {
-    ImageClipboardContent(:final bytes) || FileClipboardContent(:final bytes)
-        when bytes.isNotEmpty =>
-      _hashBytes(bytes),
-    // The threshold is in characters for text, as it always was.
-    TextClipboardContent(:final text) || HtmlClipboardContent(html: final text)
-        when text.isNotEmpty =>
-      text.length > 1024 * 1024
-          ? _partialHash(utf8.encode(text))
-          : md5.convert(utf8.encode(text)).toString(),
-    EmptyClipboardContent() ||
-    UnavailableClipboardContent() ||
-    ImageClipboardContent() ||
-    FileClipboardContent() ||
-    TextClipboardContent() ||
-    HtmlClipboardContent() => '',
-  };
+  String _calculateClipboardContentHash(ClipboardContent content) {
+    if (content.isEmpty) return '';
+    return switch (content) {
+      ImageClipboardContent(:final bytes) ||
+      FileClipboardContent(:final bytes) => _hashBytes(bytes),
+      // The threshold is in characters for text, as it always was.
+      TextClipboardContent(:final text) ||
+      HtmlClipboardContent(html: final text) =>
+        text.length > 1024 * 1024
+            ? _partialHash(utf8.encode(text))
+            : md5.convert(utf8.encode(text)).toString(),
+      EmptyClipboardContent() || UnavailableClipboardContent() => '',
+    };
+  }
 
   /// MD5 of [bytes], or a partial hash past 1MB (Fix #13).
   String _hashBytes(Uint8List bytes) => bytes.length > 1024 * 1024

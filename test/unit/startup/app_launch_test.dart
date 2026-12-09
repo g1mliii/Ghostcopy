@@ -1,39 +1,8 @@
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghostcopy/services/auto_start_service.dart';
-import 'package:ghostcopy/services/crash_reporting_service.dart';
 import 'package:ghostcopy/services/packaged_app_data.dart';
-import 'package:ghostcopy/services/settings_service.dart';
 import 'package:ghostcopy/startup/app_launch.dart';
-import 'package:ghostcopy/startup/startup_recovery.dart';
-import 'package:mocktail/mocktail.dart';
 
-class _MockSettingsService extends Mock implements ISettingsService {}
-
-class _MockAutoStartService extends Mock implements IAutoStartService {}
-
-class _RecordingCrashReporter implements ICrashReportingService {
-  bool runCalled = false;
-  final List<String> contexts = [];
-  final List<Object> errors = [];
-
-  @override
-  Future<void> run(FutureOr<void> Function() app) async {
-    runCalled = true;
-    await app();
-  }
-
-  @override
-  Future<void> reportHandled(
-    Object error,
-    StackTrace stackTrace, {
-    required String context,
-  }) async {
-    contexts.add(context);
-    errors.add(error);
-  }
-}
+import 'recording_crash_reporter.dart';
 
 /// Adapted from the tests the parallel attempt in #156 wrote for its
 /// AppStartup.
@@ -43,9 +12,9 @@ void main() {
       'defers PackagedAppDataRecoveryException and rethrows inside crash reporting',
       () async {
         final order = <String>[];
-        final reporter = _RecordingCrashReporter();
+        final reporter = RecordingCrashReporter();
         var appMainRan = false;
-        final startup = AppLaunch<_RecordingCrashReporter>(
+        final startup = AppLaunch<RecordingCrashReporter>(
           isDesktop: () => true,
           isIOS: () => false,
           preparePackagedAppData: () async {
@@ -88,8 +57,8 @@ void main() {
       () async {
         var secondaryCalled = false;
         var consentCalled = false;
-        final reporter = _RecordingCrashReporter();
-        final startup = AppLaunch<_RecordingCrashReporter>(
+        final reporter = RecordingCrashReporter();
+        final startup = AppLaunch<RecordingCrashReporter>(
           isDesktop: () => true,
           isIOS: () => false,
           preparePackagedAppData: () async {},
@@ -122,8 +91,8 @@ void main() {
         var singleInstanceCalled = false;
         bool? consentHeadless;
         var appMainArgs = <String>[];
-        final reporter = _RecordingCrashReporter();
-        final startup = AppLaunch<_RecordingCrashReporter>(
+        final reporter = RecordingCrashReporter();
+        final startup = AppLaunch<RecordingCrashReporter>(
           isDesktop: () => true,
           isIOS: () => false,
           preparePackagedAppData: () async {},
@@ -154,8 +123,8 @@ void main() {
       'iOS launch clears leftover keychain before consent and skips desktop single-instance',
       () async {
         final order = <String>[];
-        final reporter = _RecordingCrashReporter();
-        final startup = AppLaunch<_RecordingCrashReporter>(
+        final reporter = RecordingCrashReporter();
+        final startup = AppLaunch<RecordingCrashReporter>(
           isDesktop: () => false,
           isIOS: () => true,
           preparePackagedAppData: () async => order.add('prepare'),
@@ -179,66 +148,6 @@ void main() {
           'consent',
           'appMain',
         ]);
-      },
-    );
-  });
-
-  group('StartupRecovery.syncAutoStart', () {
-    late _MockSettingsService settings;
-    late _MockAutoStartService autoStart;
-    late _RecordingCrashReporter reporter;
-
-    setUp(() {
-      settings = _MockSettingsService();
-      autoStart = _MockAutoStartService();
-      reporter = _RecordingCrashReporter();
-    });
-
-    test(
-      'enables system auto-start when saved preference is on and unlocked',
-      () async {
-        when(
-          () => settings.getAutoStartEnabled(),
-        ).thenAnswer((_) async => true);
-        when(() => autoStart.isEnabled()).thenAnswer((_) async => false);
-        when(
-          () => autoStart.lock(),
-        ).thenAnswer((_) async => AutoStartLock.none);
-        when(() => autoStart.enable()).thenAnswer((_) async => true);
-
-        await StartupRecovery(reporter).syncAutoStart(settings, autoStart);
-
-        verify(() => autoStart.enable()).called(1);
-        verifyNever(() => autoStart.disable());
-        expect(reporter.contexts, isEmpty);
-      },
-    );
-
-    test('does not toggle auto-start when locked by OS policy', () async {
-      when(() => settings.getAutoStartEnabled()).thenAnswer((_) async => true);
-      when(() => autoStart.isEnabled()).thenAnswer((_) async => false);
-      when(
-        () => autoStart.lock(),
-      ).thenAnswer((_) async => AutoStartLock.byPolicy);
-
-      await StartupRecovery(reporter).syncAutoStart(settings, autoStart);
-
-      verifyNever(() => autoStart.enable());
-      verifyNever(() => autoStart.disable());
-      expect(reporter.contexts, isEmpty);
-    });
-
-    test(
-      'reports auto-start sync errors and allows startup to continue',
-      () async {
-        when(
-          () => settings.getAutoStartEnabled(),
-        ).thenThrow(Exception('prefs unreadable'));
-
-        await StartupRecovery(reporter).syncAutoStart(settings, autoStart);
-
-        expect(reporter.contexts, ['auto_start_sync']);
-        expect(reporter.errors.single, isA<Exception>());
       },
     );
   });

@@ -96,12 +96,6 @@ class VersionKeyProperties(unittest.TestCase):
                 b = random_version(rng)
             self.check_order(a, b)
 
-    def test_order_is_transitive(self):
-        rng = random.Random(SEED + 2)
-        for _ in range(ITERATIONS):
-            keys = sorted(updater.version_key(render(random_version(rng))) for _ in range(3))
-            self.assertLessEqual(keys[0], keys[2])
-
     def test_non_stable_versions_are_rejected(self):
         rng = random.Random(SEED + 3)
         for _ in range(ITERATIONS):

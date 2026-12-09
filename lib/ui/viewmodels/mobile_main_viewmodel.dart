@@ -362,14 +362,9 @@ class MobileMainViewModel extends ChangeNotifier {
         EmptyClipboardContent() || UnavailableClipboardContent() => '',
       };
       debugPrint('[MobileMainVM] Auto-pasted $clipboardContent');
-
-      if (displayText.isNotEmpty) {
-        _clipboardContent = clipboardContent;
-        notifyListeners();
-        return (displayText, clipboardContent);
-      }
-
-      return null;
+      _clipboardContent = clipboardContent;
+      notifyListeners();
+      return (displayText, clipboardContent);
     } on Exception catch (e) {
       debugPrint('[MobileMainVM] Could not read clipboard: $e');
       return null;

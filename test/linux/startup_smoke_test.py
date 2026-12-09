@@ -52,24 +52,33 @@ import sys
 import tempfile
 import time
 
-APPLICATION_ID = 'com.ghostcopy.ghostcopy'
-
-# Read from IDistributionConsentService in
-# lib/services/distribution_consent_service.dart, so bumping the notice does
-# not silently turn every run into a first-run-setup run. The fallback is only
-# for running this file outside a checkout.
-CONSENT_SOURCE = (Path(__file__).resolve().parents[2]
-                  / 'lib/services/distribution_consent_service.dart')
-FALLBACK_CONSENT_VERSION = '2026-11-12-v3'
+REPO = Path(__file__).resolve().parents[2]
 
 
-def consent_version():
-    if CONSENT_SOURCE.is_file():
-        match = re.search(r"static const version\s*=\s*'([^']+)'",
-                          CONSENT_SOURCE.read_text(encoding='utf-8'))
+def _from_source(relative, pattern, fallback):
+    """The first group of [pattern] in the repo file [relative], so a rename
+    there cannot silently desynchronise this test. [fallback] is for running
+    the script outside a checkout."""
+    source = REPO / relative
+    if source.is_file():
+        match = re.search(pattern, source.read_text(encoding='utf-8'))
         if match:
             return match.group(1)
-    return FALLBACK_CONSENT_VERSION
+    return fallback
+
+
+APPLICATION_ID = _from_source('tool/linux_integration.py', r"APP_ID = '([^']+)'",
+                              'com.ghostcopy.ghostcopy')
+# Must name the variable SentryCrashReportingService reads, or Sentry stays on.
+CRASH_REPORTING_OPT_OUT = _from_source(
+    'lib/services/impl/crash_reporting_service.dart',
+    r"crashReportingOptOutVariable = '([^']+)'", 'GHOSTCOPY_DISABLE_CRASH_REPORTING')
+
+# Read from IDistributionConsentService, so bumping the notice does not
+# silently turn every run into a first-run-setup run.
+def consent_version():
+    return _from_source('lib/services/distribution_consent_service.dart',
+                        r"static const version\s*=\s*'([^']+)'", '2026-11-12-v3')
 
 # Output that means an error escaped every handler, or the process died.
 # The Flutter engine prints uncaught Dart errors as
@@ -145,7 +154,7 @@ def make_environment(root, display, xauthority):
         'XDG_CONFIG_HOME': str(home / '.config'),
         'XDG_CACHE_HOME': str(home / '.cache'),
         'GDK_BACKEND': 'x11',
-        'GHOSTCOPY_DISABLE_CRASH_REPORTING': '1',
+        CRASH_REPORTING_OPT_OUT: '1',
     }
     if xauthority:
         env['XAUTHORITY'] = xauthority
@@ -161,6 +170,10 @@ def inner_script(binary, scenario, online, duration):
         # The single-instance guard listens on loopback, so bring that up and
         # nothing else: there is no route anywhere.
         lines.append('ip link set lo up')
+        # package:dbus falls back to /run/user/<uid>/bus, and the namespaced
+        # uid is 0. An empty tmpfs over /run/user means no fallback bus,
+        # whether or not root has a session on this machine.
+        lines.append('if [ -d /run/user ]; then mount -t tmpfs tmpfs /run/user; fi')
     if scenario['second_launch']:
         launch_wait = max(4, duration // 2)
         body = '\n'.join([
@@ -200,7 +213,7 @@ def run_scenario(name, binary, workdir, display, xauthority, duration, online):
         # -r maps this user to root inside, -n gives an empty network
         # namespace. Running as (namespaced) root with no bus is exactly what
         # `sudo ghostcopy` presents to the app.
-        command = ['unshare', '-rn'] + command
+        command = ['unshare', '-rnm'] + command
     log_path = root / 'output.log'
     windows = ''
     started = time.monotonic()
@@ -250,21 +263,20 @@ def run_scenario(name, binary, workdir, display, xauthority, duration, online):
 
 
 def check_prerequisites(online):
-    missing = [tool for tool in ('dbus-run-session', 'gnome-keyring-daemon', 'xwininfo')
-               if shutil.which(tool) is None]
+    tools = ['dbus-run-session', 'gnome-keyring-daemon', 'xwininfo']
     if not online:
-        missing += [tool for tool in ('unshare', 'ip') if shutil.which(tool) is None]
+        tools += ['unshare', 'ip']
+    missing = [tool for tool in tools if shutil.which(tool) is None]
     if missing:
         sys.exit(f'Missing tools: {", ".join(missing)}')
     if not os.environ.get('DISPLAY'):
         sys.exit('No DISPLAY. Run under xvfb-run -a.')
-    # package:dbus falls back to /run/user/<uid>/bus, and inside `unshare -r`
-    # the uid is 0. If root has a real bus here, no-session-bus would have one.
-    if Path('/run/user/0/bus').exists():
-        sys.exit('/run/user/0/bus exists, so no-session-bus cannot run without a '
-                 'bus here. Run this on a machine where root has no session.')
+    if online and Path('/run/user/0/bus').exists():
+        # Without the namespace there is no tmpfs over /run/user to hide it.
+        print('warning: /run/user/0/bus exists; with --online, no-session-bus '
+              'may find a bus', file=sys.stderr)
     if not online:
-        probe = subprocess.run(['unshare', '-rn', 'true'], capture_output=True, text=True)
+        probe = subprocess.run(['unshare', '-rnm', 'true'], capture_output=True, text=True)
         if probe.returncode != 0:
             sys.exit('Cannot create a user and network namespace '
                      f'({probe.stderr.strip()}). On Ubuntu 24.04: sudo sysctl -w '

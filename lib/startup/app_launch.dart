@@ -7,6 +7,7 @@ import '../services/crash_reporting_service.dart';
 import '../services/packaged_app_data.dart';
 import '../services/reinstall_keychain_reset.dart';
 import '../services/single_instance.dart';
+import '../ui/platform_adaptive.dart';
 import '../ui/screens/distribution_onboarding.dart';
 
 /// The gates `main()` passes before the app proper starts, in order.
@@ -38,9 +39,7 @@ class AppLaunch<R extends ICrashReportingService> {
     Future<bool> Function(List<String> args)? acquireSingleInstance,
     void Function()? onSecondaryInstance,
     Future<void> Function({required bool headless})? ensureConsent,
-  }) : _isDesktop =
-           isDesktop ??
-           (() => Platform.isWindows || Platform.isMacOS || Platform.isLinux),
+  }) : _isDesktop = isDesktop ?? (() => Adaptive.isDesktop),
        _isIOS = isIOS ?? (() => Platform.isIOS),
        _preparePackagedAppData =
            preparePackagedAppData ?? PackagedAppData.prepare,

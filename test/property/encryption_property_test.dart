@@ -17,6 +17,7 @@ Uint8List _key(int seed) => Uint8List.fromList(
 /// surrogate does not: UTF-8 cannot represent one, utf8.encode writes U+FFFD
 /// for it, and no layer (the clipboard, Postgres text) keeps it either.
 final _scalar = any.oneOf([
+  // Printable ASCII again, on purpose: weights the mix toward ordinary text.
   any.intInRange(0x20, 0x7f),
   any.intInRange(0, 0xd800),
   any.intInRange(0xe000, 0x110000),
@@ -28,27 +29,20 @@ final _bytes = any.list(any.intInRange(0, 256)).map(Uint8List.fromList);
 
 void main() {
   group('**Feature: ghostcopy, Property 2: text encryption round-trips**', () {
-    Glados2(_text, any.positiveIntOrZero, _explore).test(
-      'decrypt(encrypt(text, key), key) == text',
-      (text, seed) {
-        final key = _key(seed);
-        expect(decryptTextSync(encryptTextSync(text, key), key), text);
-      },
-    );
-
-    Glados2(_text, any.positiveIntOrZero, _explore).test(
-      'the stored form is base64(IV):base64(ciphertext + tag)',
-      (text, seed) {
-        final stored = encryptTextSync(text, _key(seed));
-        final parts = stored.split(':');
-        expect(parts, hasLength(2));
-        expect(base64Decode(parts[0]), hasLength(16));
-        expect(
-          base64Decode(parts[1]),
-          hasLength(utf8.encode(text).length + 16),
-        );
-      },
-    );
+    Glados2(
+      _text,
+      any.positiveIntOrZero,
+      _explore,
+    ).test('decrypt(encrypt(text, key), key) == text, stored as '
+        'base64(IV):base64(ciphertext + tag)', (text, seed) {
+      final key = _key(seed);
+      final stored = encryptTextSync(text, key);
+      final parts = stored.split(':');
+      expect(parts, hasLength(2));
+      expect(base64Decode(parts[0]), hasLength(16));
+      expect(base64Decode(parts[1]), hasLength(utf8.encode(text).length + 16));
+      expect(decryptTextSync(stored, key), text);
+    });
   });
 
   group('**Feature: ghostcopy, Property 3: the wrong key never decrypts**', () {
