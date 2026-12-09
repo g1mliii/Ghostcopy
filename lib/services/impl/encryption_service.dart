@@ -471,15 +471,6 @@ class EncryptionService implements IEncryptionService {
     return _passphraseSync.hasCloudBackup();
   }
 
-  @override
-  Future<bool> verifyPassphrase(String passphrase) async {
-    final storedHash = await _secureStorage.read(key: _verificationHashKey);
-    if (storedHash == null) return false;
-
-    final inputHash = sha256.convert(utf8.encode(passphrase)).toString();
-    return inputHash == storedHash;
-  }
-
   /// Derives encryption key from passphrase using PBKDF2
   Future<void> _deriveKey(String passphrase) async {
     if (_userId == null) {

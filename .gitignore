@@ -133,3 +133,6 @@ docs/microsoft-store-images/
 
 # cf CLI build output (website on Workers)
 website/.cloudflare/
+
+# hypothesis example database (tool/test_linux_update_properties.py)
+.hypothesis/

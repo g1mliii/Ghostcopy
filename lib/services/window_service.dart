@@ -13,9 +13,6 @@ abstract class IWindowService {
   /// restores the Spotlight's frame the next time it runs, and only then.
   Future<void> setFramelessForTrayMenu();
 
-  /// Center the window on the screen
-  Future<void> centerWindow();
-
   /// Grow the window to [height] for content that does not fit the Spotlight
   /// window, such as the link-device QR code. Call [restoreSpotlightSize] when
   /// that content closes.
@@ -24,9 +21,6 @@ abstract class IWindowService {
   /// Return the window to the standard Spotlight size, and a pinned one to
   /// where it was before [growToHeight] centred it.
   Future<void> restoreSpotlightSize();
-
-  /// Focus the window
-  Future<void> focusWindow();
 
   /// Keep the Spotlight open while [pinned], rather than hidden on blur.
   ///

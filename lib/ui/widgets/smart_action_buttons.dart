@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -137,106 +139,128 @@ class SmartActionButtons extends StatelessWidget {
   }
 
   void _showJwtPreviewSheet(BuildContext context, String preview) {
-    showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      backgroundColor: GhostColors.surface,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (context) => DraggableScrollableSheet(
-        initialChildSize: 0.7,
-        minChildSize: 0.5,
-        maxChildSize: 0.95,
-        builder: (context, scrollController) => Column(
-          children: [
-            // Handle bar
-            Container(
-              margin: const EdgeInsets.only(top: 12, bottom: 8),
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: GhostColors.textMutedAlpha30,
-                borderRadius: BorderRadius.circular(2),
+    // Nothing waits for the sheet to close; it returns no result.
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        useSafeArea: true,
+        backgroundColor: GhostColors.surface,
+        isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        ),
+        builder: (context) => DraggableScrollableSheet(
+          initialChildSize: 0.7,
+          minChildSize: 0.5,
+          maxChildSize: 0.95,
+          builder: (context, scrollController) => Column(
+            children: [
+              // Handle bar
+              Container(
+                margin: const EdgeInsets.only(top: 12, bottom: 8),
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: GhostColors.textMutedAlpha30,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
-            // Header
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              child: Row(
-                children: [
-                  Icon(Icons.lock_open, color: GhostColors.warning, size: 20),
-                  const SizedBox(width: 8),
-                  Text(
-                    'JWT Token Decoded',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: GhostColors.textPrimary,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(context).pop(),
-                    tooltip: 'Close',
-                    color: GhostColors.textMuted,
-                    iconSize: 20,
-                  ),
-                ],
-              ),
-            ),
-            Divider(color: GhostColors.glassBorder, height: 1),
-            // Content
-            Expanded(
-              child: ListView(
-                controller: scrollController,
-                physics: Adaptive.scrollPhysics,
-                padding: const EdgeInsets.all(20),
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: GhostColors.background,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: GhostColors.glassBorder),
-                    ),
-                    child: SelectableText(
-                      preview,
-                      style: GhostTypography.mono.copyWith(
-                        fontSize: 12,
+              // Header
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.lock_open, color: GhostColors.warning, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      'JWT Token Decoded',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
                         color: GhostColors.textPrimary,
-                        height: 1.5,
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: preview));
-                        Navigator.of(context).pop();
-                        showGhostToast(
-                          context,
-                          'JWT payload copied to clipboard',
-                          icon: Icons.copy,
-                          type: GhostToastType.success,
-                        );
-                      },
-                      icon: const Icon(Icons.copy, size: 18),
-                      label: const Text('Copy Decoded Payload'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: GhostColors.primary,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
+                    const Spacer(),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.of(context).pop(),
+                      tooltip: 'Close',
+                      color: GhostColors.textMuted,
+                      iconSize: 20,
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+              Divider(color: GhostColors.glassBorder, height: 1),
+              // Content
+              Expanded(
+                child: ListView(
+                  controller: scrollController,
+                  physics: Adaptive.scrollPhysics,
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: GhostColors.background,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: GhostColors.glassBorder),
+                      ),
+                      child: SelectableText(
+                        preview,
+                        style: GhostTypography.mono.copyWith(
+                          fontSize: 12,
+                          color: GhostColors.textPrimary,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: () async {
+                          // Say "copied" only once the clipboard holds it.
+                          try {
+                            await Clipboard.setData(
+                              ClipboardData(text: preview),
+                            );
+                          } on PlatformException {
+                            if (context.mounted) {
+                              showGhostToast(
+                                context,
+                                'Could not copy the payload',
+                                icon: Icons.error_outline,
+                                type: GhostToastType.error,
+                              );
+                            }
+                            return;
+                          }
+                          if (!context.mounted) return;
+                          Navigator.of(context).pop();
+                          showGhostToast(
+                            context,
+                            'JWT payload copied to clipboard',
+                            icon: Icons.copy,
+                            type: GhostToastType.success,
+                          );
+                        },
+                        icon: const Icon(Icons.copy, size: 18),
+                        label: const Text('Copy Decoded Payload'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: GhostColors.primary,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

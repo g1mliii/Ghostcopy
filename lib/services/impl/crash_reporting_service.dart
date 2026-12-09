@@ -16,19 +16,51 @@ import '../packaged_app_data.dart';
 const _sentryDsn =
     'https://e0c0077d7dadc346ef2e6b41d508f583@o4511233616969728.ingest.us.sentry.io/4512145211392000';
 
+/// The environment variable that keeps a release build from ever starting
+/// Sentry, whatever the user's consent says.
+///
+/// For automated runs of a real release binary - the Linux startup smoke test
+/// in `test/linux/startup_smoke_test.py` - whose crashes are the point of the
+/// run and must not land in the production issue list. A runtime switch, not a
+/// `--dart-define`, so the binary under test is byte for byte the one that
+/// ships. It can only turn reporting off.
+const crashReportingOptOutVariable = 'GHOSTCOPY_DISABLE_CRASH_REPORTING';
+
+/// Whether [environment] asks for crash reporting to stay off: the opt-out
+/// variable is set to anything but empty, `0` or `false`.
+@visibleForTesting
+bool crashReportingDisabledBy(Map<String, String> environment) {
+  final value = environment[crashReportingOptOutVariable]?.trim();
+  return value != null &&
+      value.isNotEmpty &&
+      value != '0' &&
+      value.toLowerCase() != 'false';
+}
+
 /// Crash reporting through Sentry, in release builds only.
 ///
 /// Debug and profile builds run the app directly: their errors are for the
-/// developer's console, not the project's issue list.
+/// developer's console, not the project's issue list. A release build run with
+/// [crashReportingOptOutVariable] set behaves the same way.
 class SentryCrashReportingService implements ICrashReportingService {
+  /// [enabled] overrides the default, which is a release build without the
+  /// opt-out variable; tests pass it. [environment] stands in for the process
+  /// environment when [enabled] is not given. [deferUntilAuthorized] waits for
+  /// the server's classification in [authorization] before starting, and only
+  /// starts if [optedIn] says the user agreed. [initializeSdk] and [stopSdk]
+  /// replace the Sentry SDK calls in tests.
   SentryCrashReportingService({
     bool? enabled,
+    Map<String, String>? environment,
     this.deferUntilAuthorized = false,
     ValueListenable<CloudAuthorization?>? authorization,
     Future<bool> Function()? optedIn,
     Future<void> Function()? initializeSdk,
     Future<void> Function()? stopSdk,
-  }) : _enabled = enabled ?? kReleaseMode,
+  }) : _enabled =
+           enabled ??
+           (kReleaseMode &&
+               !crashReportingDisabledBy(environment ?? Platform.environment)),
        _authorization = authorization,
        _optedIn = optedIn ?? _receiptOptedIn,
        _initializeSdk = initializeSdk ?? _initializeSentry,
@@ -318,8 +350,11 @@ void recordDiagnostic(
   String message, {
   Map<String, num>? data,
 }) {
-  Sentry.addBreadcrumb(
-    Breadcrumb(category: category, message: message, data: data),
+  // Recording a breadcrumb only queues it; nothing here needs it stored.
+  unawaited(
+    Sentry.addBreadcrumb(
+      Breadcrumb(category: category, message: message, data: data),
+    ),
   );
 }
 

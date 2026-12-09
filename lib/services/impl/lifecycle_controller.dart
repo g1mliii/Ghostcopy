@@ -59,10 +59,6 @@ class LifecycleController implements ILifecycleController {
   @override
   ConnectionMode get connectionMode => _connectionMode;
 
-  @override
-  Stream<ConnectionMode> get connectionModeStream =>
-      _connectionModeController.stream;
-
   // ========== POWER STATE (System State) ==========
 
   PowerState _powerState = PowerState.awake;
@@ -515,7 +511,8 @@ class LifecycleController implements ILifecycleController {
     _pushTakeoverTimer = null;
 
     // Close streams
-    _connectionModeController.close();
+    // dispose() cannot wait, and nothing follows that needs it finished.
+    unawaited(_connectionModeController.close());
 
     // Clear pausables
     _pausables.clear();

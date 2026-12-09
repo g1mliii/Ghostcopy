@@ -314,12 +314,6 @@ class WindowService implements IWindowService {
   }
 
   @override
-  Future<void> centerWindow() async {
-    if (!_isDesktop()) return;
-    await windowManager.center();
-  }
-
-  @override
   Future<void> growToHeight(double height) async {
     if (!_isDesktop()) return;
     // Centred to make room, so a pinned window notes its place first and
@@ -414,12 +408,6 @@ class WindowService implements IWindowService {
   Future<void> startDragging() async {
     if (!_isDesktop()) return;
     await windowManager.startDragging();
-  }
-
-  @override
-  Future<void> focusWindow() async {
-    if (!_isDesktop()) return;
-    await windowManager.focus();
   }
 
   @override

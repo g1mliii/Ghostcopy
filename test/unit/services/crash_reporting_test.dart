@@ -204,6 +204,44 @@ void main() {
     },
   );
 
+  group('opt-out variable', () {
+    // What keeps the Linux startup smoke test's crashes out of production.
+    test('set to a truthy value, it turns reporting off', () {
+      for (final value in ['1', 'true', 'yes', ' 1 ']) {
+        expect(
+          crashReportingDisabledBy({crashReportingOptOutVariable: value}),
+          isTrue,
+          reason: value,
+        );
+      }
+    });
+
+    test('absent, empty, 0 or false, it leaves reporting alone', () {
+      expect(crashReportingDisabledBy({}), isFalse);
+      for (final value in ['', '0', 'false', 'FALSE']) {
+        expect(
+          crashReportingDisabledBy({crashReportingOptOutVariable: value}),
+          isFalse,
+          reason: value,
+        );
+      }
+    });
+
+    test('a service built with it set never starts the SDK', () async {
+      var starts = 0;
+      final reporting = SentryCrashReportingService(
+        environment: {crashReportingOptOutVariable: '1'},
+        initializeSdk: () async => starts++,
+        stopSdk: () async {},
+      );
+      await reporting.startAfterAuthorization();
+      var ran = false;
+      await reporting.run(() => ran = true);
+      expect(ran, isTrue);
+      expect(starts, 0);
+    });
+  });
+
   test('when disabled, the app runs without Sentry', () async {
     var ran = false;
     await SentryCrashReportingService(enabled: false).run(() => ran = true);

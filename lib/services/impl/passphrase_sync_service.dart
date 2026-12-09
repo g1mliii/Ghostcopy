@@ -30,31 +30,7 @@ class PassphraseSyncService implements IPassphraseSyncService {
   static const _storageKey = 'encrypted_passphrase_backup';
 
   @override
-  Future<bool> canUseCloudBackup() async => false;
-
-  @override
   Future<bool> hasCloudBackup() async => false;
-
-  @override
-  Future<bool> uploadToCloud(String passphrase) async {
-    debugPrint(
-      '[PassphraseSyncService] Cloud backup is disabled - refusing upload',
-    );
-    return false;
-  }
-
-  @override
-  Future<bool> downloadFromCloud() async => false;
-
-  @override
-  Future<String?> getPassphraseFromCloud() async => null;
-
-  /// Whether this account still carries a backup written by an earlier build.
-  bool hasLegacyBackup() {
-    final user = _supabase.auth.currentUser;
-    if (user == null || user.isAnonymous) return false;
-    return user.userMetadata?[_storageKey] != null;
-  }
 
   @override
   Future<bool> deleteCloudBackup() async {

@@ -476,7 +476,9 @@ class ClipboardSyncService implements IClipboardSyncService {
     _realtimeJoinStartedAt = null;
     final channel = _realtimeChannel;
     _realtimeChannel = null;
-    channel?.unsubscribe();
+    // The generation bump above already ignores anything this channel still
+    // delivers.
+    unawaited(channel?.unsubscribe());
   }
 
   Future<void> _seedPollBaseline(String userId) async {
@@ -1231,31 +1233,24 @@ class ClipboardSyncService implements IClipboardSyncService {
   /// Calculate hash for clipboard content (text or image)
   /// Uses partial hash for large content (>1MB) to reduce CPU usage (Fix #13)
   String _calculateClipboardContentHash(ClipboardContent content) {
-    if (content.hasImage) {
-      final bytes = content.imageBytes!;
-      // Use partial hash for large images (>1MB)
-      if (bytes.length > 1024 * 1024) {
-        return _partialHash(bytes);
-      }
-      return md5.convert(bytes).toString();
-    } else if (content.hasFile) {
-      final bytes = content.fileBytes!;
-      // Use partial hash for large files (>1MB)
-      if (bytes.length > 1024 * 1024) {
-        return _partialHash(bytes);
-      }
-      return md5.convert(bytes).toString();
-    } else if (content.hasText) {
-      final text = content.text!;
-      // Use partial hash for large text (>1MB)
-      if (text.length > 1024 * 1024) {
-        final bytes = utf8.encode(text);
-        return _partialHash(bytes);
-      }
-      return md5.convert(utf8.encode(text)).toString();
-    }
-    return '';
+    if (content.isEmpty) return '';
+    return switch (content) {
+      ImageClipboardContent(:final bytes) ||
+      FileClipboardContent(:final bytes) => _hashBytes(bytes),
+      // The threshold is in characters for text, as it always was.
+      TextClipboardContent(:final text) ||
+      HtmlClipboardContent(html: final text) =>
+        text.length > 1024 * 1024
+            ? _partialHash(utf8.encode(text))
+            : md5.convert(utf8.encode(text)).toString(),
+      EmptyClipboardContent() || UnavailableClipboardContent() => '',
+    };
   }
+
+  /// MD5 of [bytes], or a partial hash past 1MB (Fix #13).
+  String _hashBytes(Uint8List bytes) => bytes.length > 1024 * 1024
+      ? _partialHash(bytes)
+      : md5.convert(bytes).toString();
 
   /// Calculate partial hash for large content, much faster than hashing
   /// multi-MB payloads in full.

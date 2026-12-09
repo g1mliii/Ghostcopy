@@ -66,10 +66,6 @@ abstract class ISettingsService {
   /// Returns 0 if auto-clear is disabled
   Future<int> getClipboardAutoClearSeconds();
 
-  /// Set clipboard auto-clear duration in seconds
-  /// Pass 0 to disable auto-clear
-  Future<void> setClipboardAutoClearSeconds(int seconds);
-
   // ========== FEATURE TOGGLES ==========
 
   /// Get auto-shorten URLs enabled setting (default: false)

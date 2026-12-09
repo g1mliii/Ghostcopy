@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'dart:ui';
 
 import 'package:firebase_core/firebase_core.dart';
@@ -60,10 +59,7 @@ import 'services/impl/windows_push_service.dart';
 import 'services/lifecycle_controller.dart';
 import 'services/notification_service.dart';
 import 'services/obsidian_service.dart';
-import 'services/packaged_app_data.dart';
 import 'services/public_backend_config.dart';
-import 'services/push_notification_service.dart';
-import 'services/reinstall_keychain_reset.dart';
 import 'services/security_service.dart';
 import 'services/settings_service.dart';
 import 'services/single_instance.dart';
@@ -76,8 +72,9 @@ import 'services/url_shortener_service.dart';
 import 'services/webhook_service.dart';
 import 'services/window_service.dart';
 import 'services/windows_package_service.dart';
+import 'startup/app_launch.dart';
+import 'startup/startup_recovery.dart';
 import 'ui/platform_adaptive.dart';
-import 'ui/screens/distribution_onboarding.dart';
 import 'ui/screens/mobile_main_screen.dart';
 import 'ui/screens/mobile_welcome_screen.dart';
 import 'ui/screens/spotlight_screen.dart';
@@ -285,57 +282,13 @@ Future<void> _writePendingCopy(ClipboardItem item) async {
 
 /// Everything runs inside crash reporting, startup included, so an error that
 /// stops the app coming up is reported too.
-Future<void> main(List<String> args) async {
-  // First of all, before Sentry opens its crash database or anything opens
-  // a file: a Store install keeps its data in its own package folders, which
-  // Windows deletes with it. A no-op everywhere else. See PackagedAppData.
-  //
-  // It has to run before Sentry is up, so a failure that must stop startup -
-  // a move that could not be put back - is kept and rethrown inside crash
-  // reporting below. Otherwise the app would not open and nothing would say
-  // why.
-  (Object, StackTrace)? stopped;
-  try {
-    await PackagedAppData.prepare();
-  } on PackagedAppDataRecoveryException catch (e, stack) {
-    stopped = (e, stack);
-  }
-
-  WidgetsFlutterBinding.ensureInitialized();
-  // Preserve fresh-install Keychain detection before onboarding writes preferences.
-  if (Platform.isIOS) await clearKeychainLeftByEarlierInstall();
-  // Only one desktop instance may run. Without this, the ghostcopy:// registry
-  // entry starts a whole second app every time Google OAuth redirects back -
-  // second window, second tray icon, second hotkey - and the callback lands in
-  // that new process, so the running app never signs in and the browser sits
-  // on the callback page forever.
-  //
-  // --send-file is exempt: it is a headless one-shot that uploads and exits
-  // without any UI, so a second process there is harmless and simpler.
-  if (_isDesktop() && !args.contains('--send-file')) {
-    final isPrimary = await SingleInstance.instance.acquire(args);
-    if (!isPrimary) {
-      // Arguments were handed to the running instance; nothing else to do.
-      exit(0);
-    }
-  }
-
-  await ensureDistributionConsent(headless: args.contains('--send-file'));
-
-  // No diagnostics SDK starts from a local receipt alone. It follows the
-  // server's classification: on for an allowed, opted-in independent adult,
-  // off for anything else.
-  final crashReporting = SentryCrashReportingService(
+Future<void> main(List<String> args) => AppLaunch(
+  createCrashReporting: () => SentryCrashReportingService(
     deferUntilAuthorized: true,
     authorization: CloudConsentService.authorization,
-  );
-  return crashReporting.run(() {
-    if (stopped case (final error, final stack)) {
-      Error.throwWithStackTrace(error, stack);
-    }
-    return _appMain(args, crashReporting);
-  });
-}
+  ),
+  runAppMain: _appMain,
+).launch(args);
 
 Future<void> _appMain(
   List<String> args,
@@ -343,6 +296,8 @@ Future<void> _appMain(
 ) async {
   WidgetsFlutterBinding.ensureInitialized();
   locator.registerSingleton<SentryCrashReportingService>(crashReporting);
+  // Startup steps that report and continue rather than stop the app.
+  final startupRecovery = StartupRecovery(crashReporting);
 
   // Flutter's image cache defaults to 100MB / 1000 images, which is sized for
   // an app that scrolls through photos. This one shows small history
@@ -513,7 +468,7 @@ Future<void> _appMain(
   // sign-in did not leave a session behind. Registering a device is not worth
   // the app for, and neither is signing in - the auth panel can retry.
   if (_isDesktop()) {
-    await startAuthAndDevice(authService, deviceService, crashReporting);
+    await startupRecovery.startAuthAndDevice(authService, deviceService);
   } else {
     // Mobile: Only initialize device service. The welcome screen registers
     // the device after auth, so there is nothing to guard here yet.
@@ -562,7 +517,6 @@ Future<void> _appMain(
     // Initialize stateless utility services (singletons for consistency)
     final securityService = SecurityService();
     final transformerService = TransformerService();
-    final pushNotificationService = PushNotificationService();
     final urlShortenerService = UrlShortenerService();
     final webhookService = WebhookService();
     final obsidianService = ObsidianService();
@@ -571,7 +525,6 @@ Future<void> _appMain(
     locator
       ..registerSingleton<ISecurityService>(securityService)
       ..registerSingleton<ITransformerService>(transformerService)
-      ..registerSingleton<IPushNotificationService>(pushNotificationService)
       ..registerSingleton<IUrlShortenerService>(urlShortenerService)
       ..registerSingleton<IWebhookService>(webhookService)
       ..registerSingleton<IObsidianService>(obsidianService);
@@ -620,7 +573,7 @@ Future<void> _appMain(
     // subscribe, and neither reconnecting nor opening the Spotlight signs in.
     if (authService.currentUser == null) {
       unawaited(
-        recoverSession(
+        startupRecovery.recoverSession(
           authService,
           deviceService,
           onRecovered: clipboardSyncService.reinitializeForUser,
@@ -659,22 +612,10 @@ Future<void> _appMain(
       trayService.initialize(),
     ]);
 
-    // Sync auto-start setting with system if needed
-    final autoStartEnabled = await settingsService.getAutoStartEnabled();
-    final systemAutoStartEnabled = await autoStartService.isEnabled();
-    // Not while Task Manager or a policy holds it: the request cannot change
-    // anything, so it only cost a blocking WinRT call on every launch - and
-    // once the user turned it back on in Task Manager, a saved "off" would
-    // undo that the next time the app started.
-    final autoStartLocked = await autoStartService.lock() != AutoStartLock.none;
-    if (!autoStartLocked && autoStartEnabled != systemAutoStartEnabled) {
-      // Sync setting with actual system state
-      if (autoStartEnabled) {
-        await autoStartService.enable();
-      } else {
-        await autoStartService.disable();
-      }
-    }
+    // Sync the auto-start setting with the system. Guarded: this used to be
+    // bare, so a failure here abandoned the hotkey, deep links and the rest
+    // of startup below (lessons.md, 2026-09-25).
+    await startupRecovery.syncAutoStart(settingsService, autoStartService);
 
     // Register global hotkey (Requirement 1.1, 3.4)
     // Saved shortcut, else defaultHotkey, to show the Spotlight window
@@ -1332,9 +1273,11 @@ class _MyAppState extends State<MyApp> with WindowListener {
 
     if (_isDesktop()) {
       // Cancel stream subscription to prevent memory leaks
-      _powerEventSubscription?.cancel();
+      // dispose() cannot wait. These stay fire-and-forget as they always
+      // were; quitting does not wait for them either.
+      unawaited(_powerEventSubscription?.cancel());
       _powerEventSubscription = null;
-      _gameModeMenuSub?.cancel();
+      unawaited(_gameModeMenuSub?.cancel());
       _gameModeMenuSub = null;
       if (Platform.isMacOS || Platform.isLinux) {
         locator<IAppUpdateService>()
@@ -1346,10 +1289,10 @@ class _MyAppState extends State<MyApp> with WindowListener {
       locator<IAuthService>().dispose();
       locator<IDeviceService>().dispose();
       locator<INotificationService>().dispose();
-      locator<ITrayService>().dispose();
-      locator<IHotkeyService>().dispose();
+      unawaited(locator<ITrayService>().dispose());
+      unawaited(locator<IHotkeyService>().dispose());
       locator<IGameModeService>().dispose();
-      locator<IWindowService>().dispose();
+      unawaited(locator<IWindowService>().dispose());
       locator<ILifecycleController>().dispose();
       locator<ISettingsService>().dispose();
       locator<IAutoStartService>().dispose();
@@ -1368,15 +1311,16 @@ class _MyAppState extends State<MyApp> with WindowListener {
       } on Object catch (_) {
         // Ignore if not initialized
       }
-      // Note: securityService, transformerService, pushNotificationService
-      // are stateless and don't need disposal
+      // Note: securityService and transformerService are stateless and
+      // don't need disposal
     } else {
       // Mobile disposal
 
       // Cancel FCM stream subscriptions to prevent memory leaks
-      widget.tokenRefreshSubscription?.cancel();
-      widget.foregroundMessageSubscription?.cancel();
-      widget.messageOpenedAppSubscription?.cancel();
+      // dispose() cannot wait, and nothing follows that needs it finished.
+      unawaited(widget.tokenRefreshSubscription?.cancel());
+      unawaited(widget.foregroundMessageSubscription?.cancel());
+      unawaited(widget.messageOpenedAppSubscription?.cancel());
 
       locator<IAuthService>().dispose();
       locator<IDeviceService>().dispose();
@@ -2193,67 +2137,6 @@ Future<void> _listenForSharedFiles(IAuthService authService) async {
   }
 }
 
-/// Sign in and register this device, without letting either stop startup.
-///
-/// Both steps are things the app is better off without than blocked by. A
-/// desktop that cannot reach Supabase still has to put its tray icon up and
-/// listen for the hotkey, so the user can see it is running and sign in when
-/// the network comes back; a device row that fails to register costs a name in
-/// a list, and the next launch writes it.
-///
-/// The failures this absorbs are not hypothetical:
-///   * offline at launch, where `signInAnonymously` throws;
-///   * a sign-in that returns without a session, which left `currentUser` null
-///     and made `registerCurrentDevice` throw a StateError - the crash this
-///     function was written for;
-///   * `deviceService.initialize()` failing, which makes registration throw a
-///     different StateError.
-/// Each is reported as handled, so they stay visible without being counted as
-/// crashes.
-@visibleForTesting
-Future<void> startAuthAndDevice(
-  IAuthService authService,
-  IDeviceService deviceService,
-  ICrashReportingService crashReporting,
-) async {
-  // Reports below are not awaited: on Windows they go out over HTTP, and this
-  // runs before the tray and hotkey exist, so an offline launch - the case
-  // these guards are for - would otherwise stall on them.
-  try {
-    await Future.wait([authService.initialize(), deviceService.initialize()]);
-  } on Object catch (error, stackTrace) {
-    unawaited(
-      crashReporting.reportHandled(
-        error,
-        stackTrace,
-        context: 'auth_and_device_init',
-      ),
-    );
-  }
-
-  // Checked rather than assumed: the guard above means reaching here proves
-  // nothing about the session. registerCurrentDevice would only return false
-  // without one, but skipping it says why in the log.
-  if (authService.currentUser == null) {
-    debugPrint(
-      '[Main] ⚠️ No session after init - skipping device registration',
-    );
-    return;
-  }
-
-  try {
-    await deviceService.registerCurrentDevice();
-  } on Object catch (error, stackTrace) {
-    unawaited(
-      crashReporting.reportHandled(
-        error,
-        stackTrace,
-        context: 'register_current_device',
-      ),
-    );
-  }
-}
-
 // ignore: cancel_subscriptions - lives as long as the app does
 StreamSubscription<AuthState>? _desktopPushAuthSubscription;
 
@@ -2296,48 +2179,6 @@ Future<void> startDesktopPush({
     debugPrint('[Main] ✅ Desktop push started');
   } on Object catch (e) {
     debugPrint('[Main] Desktop push unavailable: $e');
-  }
-}
-
-/// Keep retrying the anonymous sign-in a launch could not complete.
-///
-/// On success the device is registered and [onRecovered] rebinds whatever was
-/// waiting on a session. Stops without doing anything if a session appears
-/// some other way - the user signing in through the auth panel handles its
-/// own rebinding. Backs off to one attempt every five minutes, so an app left
-/// offline all day costs almost nothing.
-@visibleForTesting
-Future<void> recoverSession(
-  IAuthService authService,
-  IDeviceService deviceService, {
-  required void Function() onRecovered,
-  List<Duration> backoff = const [
-    Duration(seconds: 15),
-    Duration(seconds: 30),
-    Duration(minutes: 1),
-    Duration(minutes: 2),
-    Duration(minutes: 5),
-  ],
-}) async {
-  for (var attempt = 0; ; attempt++) {
-    await Future<void>.delayed(backoff[min(attempt, backoff.length - 1)]);
-    if (authService.currentUser != null) return;
-    try {
-      await authService.initialize();
-    } on Object catch (e) {
-      debugPrint('[Main] Session retry ${attempt + 1} failed: $e');
-      continue;
-    }
-    if (authService.currentUser == null) continue;
-
-    debugPrint('[Main] ✅ Session recovered after ${attempt + 1} retries');
-    try {
-      await deviceService.registerCurrentDevice();
-    } on Object catch (e) {
-      debugPrint('[Main] Device registration after recovery failed: $e');
-    }
-    onRecovered();
-    return;
   }
 }
 

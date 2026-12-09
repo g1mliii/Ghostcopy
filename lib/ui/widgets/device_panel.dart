@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../services/device_service.dart';
@@ -42,7 +44,8 @@ class _DevicePanelState extends State<DevicePanel> {
   @override
   void initState() {
     super.initState();
-    _loadDevices();
+    // initState cannot await; each load updates the state when it lands.
+    unawaited(_loadDevices());
   }
 
   /// Fetch the devices, drawing the list the last launch saved while that

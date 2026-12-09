@@ -6,6 +6,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **See [`docs/workflow.md`](docs/workflow.md)** for complete workflow orchestration, operating principles, task management, and engineering best practices.
 
+**Code style lives in [`AGENTS.md`](AGENTS.md)**, which is canonical for it:
+imports, formatting, typing, naming, error handling, async rules, doc comments
+(every parameter documented with `[name]`), and the performance patterns. The
+Codex bot that reviews PRs checks against that file, so read it before writing
+code; this file does not repeat it. This file is canonical for everything
+else - commands, architecture, platforms, environment, the backend.
+
 **Key supporting files:**
 - [`tasks/todo.md`](tasks/todo.md) - Current work and task tracking
 - [`tasks/lessons.md`](tasks/lessons.md) - Lessons learned from mistakes and corrections
@@ -102,6 +109,11 @@ All features are implemented as services with abstract interfaces for testabilit
 - Desktop → Mobile: Hotkey → Spotlight → Send → Push notification → Auto-copy
 - Mobile → Desktop: Paste into app → Send → Realtime → Auto-copy to clipboard
 
+**Content types**: text, images, files, and rich text (HTML/Markdown).
+
+**Encryption**: optional user passphrase for end-to-end encryption
+(AES-256-GCM, key from PBKDF2; `lib/services/impl/encryption_service.dart`).
+
 **Smart Transformers**: Detect content types and offer enhancements:
 - JSON: Prettify button with 2-space indentation
 - JWT: Decode and display payload/expiration
@@ -156,9 +168,27 @@ test/
 
 ## Testing
 
-- **Framework**: `flutter_test` + `glados` for property-based testing
-- **Property tests**: Minimum 100 iterations, tag with `**Feature: ghostcopy, Property N: description**`
-- Use `const` widgets where possible to reduce rebuilds
+- **Framework**: `flutter_test` + `mocktail`; `glados` for property-based tests
+  under `test/property/` (Python property tests sit beside the tool they test)
+- **Property tests**: Minimum 100 iterations, tag with `**Feature: ghostcopy, Property N: description**`.
+  Properties 1-15 are taken; number new ones from 16.
+
+### Automated checks
+
+What runs, and what each is there to catch:
+
+| Check | Where | Catches |
+|---|---|---|
+| `dart format`, `flutter analyze` (incl. `discarded_futures`), `flutter test` | `ci.yml`, every PR | style, a Future dropped silently in a sync method, unit/property regressions |
+| `test/unit/architecture/ui_import_boundary_test.dart` | `flutter test` | a new `lib/ui` import of `supabase_flutter` or `lib/repositories` (existing ones are allowlisted) |
+| `test/property/*`, `tool/test_linux_update_properties.py` | `flutter test`; build-check Linux | parser/transformer/crypto/version-ordering edge cases |
+| `test/backend/rls_contract_test.mjs` | `web-backend.yml` | user A reading or writing user B's rows, on the real `schema.sql` + migrations |
+| `test/linux/startup_smoke_test.py` | `build-check.yml` Linux (weekly / on demand) | the release binary crashing or exiting at launch with no session bus, no keyring, offline, or on a second launch |
+
+The startup smoke test runs the real release build with
+`GHOSTCOPY_DISABLE_CRASH_REPORTING=1` and no network, so it never reaches
+production Sentry or Supabase. Run it locally with
+`xvfb-run -a python3 test/linux/startup_smoke_test.py build/linux/x64/release/bundle/ghostcopy`.
 
 ### Mobile-Specific Testing
 - **Memory Profiling**: Test notification listeners and app backgrounding/foregrounding scenarios

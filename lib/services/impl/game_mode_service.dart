@@ -86,16 +86,6 @@ class GameModeService implements IGameModeService {
     }
   }
 
-  /// Flush all queued notifications and return them
-  ///
-  /// Called when Game Mode is deactivated to show all missed notifications
-  @override
-  List<ClipboardItem> flushQueue() {
-    final items = List<ClipboardItem>.from(_notificationQueue);
-    _notificationQueue.clear();
-    return items;
-  }
-
   /// Internal method to flush queue and trigger callbacks
   ///
   /// Requirement 6.3: Display queued notifications in sequence
@@ -122,7 +112,8 @@ class GameModeService implements IGameModeService {
   @override
   void dispose() {
     _isDisposed = true; // Set flag before cleanup
-    _isActiveController.close();
+    // dispose() cannot wait, and nothing follows that needs it finished.
+    unawaited(_isActiveController.close());
     _notificationQueue.clear();
     _notificationCallback = null;
   }

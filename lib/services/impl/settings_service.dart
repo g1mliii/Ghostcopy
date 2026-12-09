@@ -206,23 +206,6 @@ class SettingsService implements ISettingsService {
         _defaultClipboardAutoClearSeconds;
   }
 
-  @override
-  Future<void> setClipboardAutoClearSeconds(int seconds) async {
-    _ensureInitialized();
-
-    // Validate range (0-300 seconds, where 0 = disabled)
-    if (seconds < 0 || seconds > 300) {
-      throw ArgumentError('Auto-clear duration must be between 0-300 seconds');
-    }
-
-    await _prefs!.setInt(_keyClipboardAutoClearSeconds, seconds);
-    if (seconds == 0) {
-      debugPrint('Clipboard auto-clear disabled');
-    } else {
-      debugPrint('Clipboard auto-clear set to $seconds seconds');
-    }
-  }
-
   // ========== FEATURE TOGGLES ==========
 
   @override

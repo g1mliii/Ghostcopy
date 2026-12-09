@@ -134,7 +134,8 @@ class _MobileWelcomeScreenState extends State<MobileWelcomeScreen>
     _tabController
       ..removeListener(_onTabChanged)
       ..dispose();
-    _scannerController?.dispose();
+    // dispose() cannot wait, and nothing follows that needs it finished.
+    unawaited(_scannerController?.dispose());
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_authSub?.cancel());
     // Leaving with the browser still out: nothing is left to finish it.
@@ -163,7 +164,8 @@ class _MobileWelcomeScreenState extends State<MobileWelcomeScreen>
       setState(() {
         _scannerController = null;
       });
-      controllerToDispose?.dispose();
+      // The scanner is already off the tree; stopping it needs no wait.
+      unawaited(controllerToDispose?.dispose());
     }
   }
 

@@ -156,11 +156,6 @@ abstract class IAuthService {
   /// User will receive an email with a link to reset their password
   Future<bool> sendPasswordResetEmail(String email);
 
-  /// Reset password using the reset token from email
-  /// Called after user clicks the link in the password reset email
-  /// Returns true if password updated successfully
-  Future<bool> resetPassword(String newPassword);
-
   /// Sign out the current user
   /// Clears session and returns to anonymous state
   /// Set [createGuest] false when setup/consent was declined: remain signed out.
@@ -169,11 +164,6 @@ abstract class IAuthService {
   /// Get the current user's ID
   /// Returns null if no user is authenticated
   String? get currentUserId;
-
-  /// Clean up all data for a user when switching to a different account
-  /// Calls database function to delete clipboard, devices, passphrases, and tokens
-  /// Best-effort operation - errors are logged but don't throw
-  Future<void> cleanupOldAccountData(String oldUserId);
 
   /// Dispose of any resources (streams, controllers, etc.)
   void dispose();

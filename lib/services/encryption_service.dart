@@ -40,9 +40,6 @@ abstract class IEncryptionService {
   /// Check if a cloud backup exists for the current user
   Future<bool> hasCloudBackup();
 
-  /// Verify passphrase is correct
-  Future<bool> verifyPassphrase(String passphrase);
-
   /// Encrypt plaintext content (only if encryption enabled)
   /// Returns plaintext if encryption disabled
   Future<String> encrypt(String plaintext);
