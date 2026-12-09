@@ -314,7 +314,9 @@ Each entry should include:
 - **Enforced by**: `StartupRecovery.optionalStep` (`lib/startup/startup_recovery.dart`)
   is the guard, and `test/unit/startup/startup_recovery_test.dart` checks it
   absorbs an Error, an Exception and a bare string without waiting on the
-  report. `test/linux/startup_smoke_test.py` fails a release build that exits
+  report; the auto-start sync goes through it too (it was unguarded until
+  #155). `test/unit/startup/app_launch_test.dart` pins the order of main()'s
+  pre-engine gates. `test/linux/startup_smoke_test.py` fails a release build that exits
   or never reaches its main window at launch. Neither proves a new step was
   put behind the guard - that part stays a rule.
 
