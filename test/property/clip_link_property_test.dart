@@ -57,14 +57,18 @@ const _dangerousSchemes = [
   'raycast',
 ];
 
-/// `local@host.tld` addresses, with the punctuation RFC 5322 allows in the
-/// local part.
+/// `local@host.tld` addresses: dot-separated atoms of the characters RFC
+/// 5322 allows in a local part, so every one is valid and must be detected.
 final _email = any.combine3(
-  any.nonEmptyStringOf(r"abcxyz019.!#$%&'*+/=?^_`{|}~-"),
+  any.nonEmptyList(any.nonEmptyStringOf(r"abcxyz019!#$%&'*+/=?^_`{|}~-")),
   any.nonEmptyStringOf('abcxyz019'),
   any.choose(['com', 'org', 'co.uk', 'xn--p1ai']),
-  (local, host, tld) => '$local@$host.$tld',
+  // Bounded well under ClipLink.maxLength, past which nothing is a link.
+  (atoms, host, tld) =>
+      '${atoms.take(4).map(_upTo12).join('.')}@${_upTo12(host)}.$tld',
 );
+
+String _upTo12(String text) => text.length > 12 ? text.substring(0, 12) : text;
 
 /// What two detections must agree on to count as the same link.
 String? _describe(ClipLink? link) => link == null
@@ -137,10 +141,8 @@ void main() {
         email,
       ) {
         final direct = ClipLink.detect(email);
-        // Not every generated local part is a valid address (`a..b`), and
-        // those stay text; a detected one must survive the round trip.
+        expect(direct?.kind, ClipLinkKind.email, reason: email);
         if (direct == null) return;
-        expect(direct.kind, ClipLinkKind.email, reason: email);
         expect(direct.label, email);
         final again = ClipLink.detect(direct.uri.toString());
         expect(again?.kind, ClipLinkKind.email, reason: email);

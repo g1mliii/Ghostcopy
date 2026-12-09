@@ -81,6 +81,10 @@ supabase db dump --linked -f supabase/schema.sql   # requires Docker running
 Last regenerated 2026-09-14, immediately after reconciliation. It is a
 convenience, not the source of truth — `migrations/` is.
 
+`test/backend/rls_contract_test.mjs` builds its database from this dump plus
+every migration from `DUMP_COVERS_BEFORE` on. When you regenerate the dump,
+move that constant to the first migration the new dump does not include.
+
 ## How the drift happened, and how it was fixed
 
 The schema was originally built through the dashboard's SQL editor, which

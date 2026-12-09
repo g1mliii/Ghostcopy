@@ -21,6 +21,10 @@ const uid = (n) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
 const A = uid(1);
 const B = uid(2);
 const hex = (c) => c.repeat(64);
+// The first migration supabase/schema.sql does not include. Regenerating
+// schema.sql means moving this to the first migration after the new dump, or
+// the test re-applies migrations the dump already holds and fails on
+// "already exists".
 const DUMP_COVERS_BEFORE = '20260911000000';
 
 before(async () => {

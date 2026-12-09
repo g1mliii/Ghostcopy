@@ -205,7 +205,7 @@ def run_scenario(name, binary, workdir, display, xauthority, duration, online):
     windows = ''
     started = time.monotonic()
     with log_path.open('w') as log:
-        process = subprocess.Popen(command, env=env, stdout=log,
+        process = subprocess.Popen(command, env=env, cwd=root, stdout=log,
                                    stderr=subprocess.STDOUT,
                                    start_new_session=True)
         try:
@@ -258,6 +258,11 @@ def check_prerequisites(online):
         sys.exit(f'Missing tools: {", ".join(missing)}')
     if not os.environ.get('DISPLAY'):
         sys.exit('No DISPLAY. Run under xvfb-run -a.')
+    # package:dbus falls back to /run/user/<uid>/bus, and inside `unshare -r`
+    # the uid is 0. If root has a real bus here, no-session-bus would have one.
+    if Path('/run/user/0/bus').exists():
+        sys.exit('/run/user/0/bus exists, so no-session-bus cannot run without a '
+                 'bus here. Run this on a machine where root has no session.')
     if not online:
         probe = subprocess.run(['unshare', '-rn', 'true'], capture_output=True, text=True)
         if probe.returncode != 0:

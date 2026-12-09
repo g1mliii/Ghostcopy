@@ -361,10 +361,7 @@ class MobileMainViewModel extends ChangeNotifier {
         TextClipboardContent(:final text) => text,
         EmptyClipboardContent() || UnavailableClipboardContent() => '',
       };
-      debugPrint(
-        '[MobileMainVM] Auto-pasted clipboard content: '
-        '${displayText.length} chars shown',
-      );
+      debugPrint('[MobileMainVM] Auto-pasted $clipboardContent');
 
       if (displayText.isNotEmpty) {
         _clipboardContent = clipboardContent;

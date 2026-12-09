@@ -224,7 +224,21 @@ class SmartActionButtons extends StatelessWidget {
                       child: FilledButton.icon(
                         onPressed: () async {
                           // Say "copied" only once the clipboard holds it.
-                          await Clipboard.setData(ClipboardData(text: preview));
+                          try {
+                            await Clipboard.setData(
+                              ClipboardData(text: preview),
+                            );
+                          } on PlatformException {
+                            if (context.mounted) {
+                              showGhostToast(
+                                context,
+                                'Could not copy the payload',
+                                icon: Icons.error_outline,
+                                type: GhostToastType.error,
+                              );
+                            }
+                            return;
+                          }
                           if (!context.mounted) return;
                           Navigator.of(context).pop();
                           showGhostToast(
