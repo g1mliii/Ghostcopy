@@ -58,7 +58,8 @@ class _LinkDeviceDialogState extends State<LinkDeviceDialog> {
   @override
   void initState() {
     super.initState();
-    _generateQrCode();
+    // initState cannot await; each load updates the state when it lands.
+    unawaited(_generateQrCode());
   }
 
   @override

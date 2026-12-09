@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../models/exceptions.dart';
@@ -218,7 +220,9 @@ class _PassphraseDialogState extends State<PassphraseDialog> {
               onSubmitted: (_) {
                 if (widget.isRestoreMode) {
                   // Submit immediately in restore mode
-                  if (!_isLoading) _setPassphrase();
+                  // onSubmitted is synchronous; _setPassphrase reports its
+                  // own result.
+                  if (!_isLoading) unawaited(_setPassphrase());
                 } else {
                   // Focus confirm field in set mode
                   _confirmFocus.requestFocus();
@@ -254,7 +258,8 @@ class _PassphraseDialogState extends State<PassphraseDialog> {
                 ),
                 onSubmitted: (_) {
                   if (!_isLoading) {
-                    _setPassphrase();
+                    // Synchronous; _setPassphrase reports its own result.
+                    unawaited(_setPassphrase());
                   }
                 },
               ),

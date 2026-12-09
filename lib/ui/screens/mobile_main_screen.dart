@@ -191,7 +191,8 @@ class _MobileMainScreenState extends State<MobileMainScreen>
 
     _initializeShareIntentListeners();
     _setupMethodChannels();
-    _initDeepLinks();
+    // initState cannot await; links that arrive later come through the stream.
+    unawaited(_initDeepLinks());
 
     _splashTimeout = Timer(const Duration(seconds: 6), () {
       if (!mounted || _viewModel.initialLoadComplete) return;
@@ -304,8 +305,9 @@ class _MobileMainScreenState extends State<MobileMainScreen>
       ..dispose();
     _historySearchController.dispose();
     _composerTooLongForPencil.dispose();
-    _intentDataStreamSubscription?.cancel();
-    _linkSubscription?.cancel();
+    // dispose() cannot wait, and nothing follows that needs it finished.
+    unawaited(_intentDataStreamSubscription?.cancel());
+    unawaited(_linkSubscription?.cancel());
 
     // Remove method channel handlers to prevent memory leaks
     _notificationChannel.setMethodCallHandler(null);
@@ -688,17 +690,22 @@ class _MobileMainScreenState extends State<MobileMainScreen>
   }
 
   void _initializeShareIntentListeners() {
-    ReceiveSharingIntent.instance.getInitialMedia().then((value) {
-      if (value.isNotEmpty) unawaited(_handleSharedFiles(value));
+    // Called from initState, which cannot await; a share that arrives later
+    // comes through the media stream below instead.
+    unawaited(
+      ReceiveSharingIntent.instance.getInitialMedia().then((value) async {
+        if (value.isNotEmpty) unawaited(_handleSharedFiles(value));
 
-      // Tell the plugin the payload is consumed, as its own usage requires.
-      // The iOS extension writes each share into the App Group and nothing
-      // cleared it, so getInitialMedia kept returning the last one: an ordinary
-      // cold launch days later re-sent a clip that had already gone, with the
-      // notification to match. `value` is already in hand and the files live in
-      // a temp cache, so this only drops the stored payload.
-      ReceiveSharingIntent.instance.reset();
-    });
+        // Tell the plugin the payload is consumed, as its own usage requires.
+        // The iOS extension writes each share into the App Group and nothing
+        // cleared it, so getInitialMedia kept returning the last one: an
+        // ordinary cold launch days later re-sent a clip that had already
+        // gone, with the notification to match. `value` is already in hand
+        // and the files live in a temp cache, so this only drops the stored
+        // payload.
+        await ReceiveSharingIntent.instance.reset();
+      }),
+    );
 
     _intentDataStreamSubscription = ReceiveSharingIntent.instance
         .getMediaStream()

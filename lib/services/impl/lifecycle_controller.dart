@@ -515,7 +515,8 @@ class LifecycleController implements ILifecycleController {
     _pushTakeoverTimer = null;
 
     // Close streams
-    _connectionModeController.close();
+    // dispose() cannot wait, and nothing follows that needs it finished.
+    unawaited(_connectionModeController.close());
 
     // Clear pausables
     _pausables.clear();

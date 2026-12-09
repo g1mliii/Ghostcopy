@@ -510,12 +510,12 @@ void main() {
     verify(() => clipboardRepository.getHistory()).called(1);
   });
 
-  test('window focus checks for an upgrade confirmed elsewhere', () {
+  test('window focus checks for an upgrade confirmed elsewhere', () async {
     when(
       () => authService.refreshIfAwaitingConfirmation(),
     ).thenAnswer((_) async {});
 
-    viewModel.onWindowFocused();
+    await viewModel.onWindowFocused();
 
     verify(() => authService.refreshIfAwaitingConfirmation()).called(1);
   });

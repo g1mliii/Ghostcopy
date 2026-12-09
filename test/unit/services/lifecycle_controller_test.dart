@@ -151,7 +151,9 @@ void main() {
       final controller = LifecycleController(
         clipboardSyncService: sync,
         settingsService: settings,
-      )..initialize();
+      );
+      // fakeAsync completes it on the next elapse.
+      unawaited(controller.initialize());
       async.elapse(const Duration(seconds: 1));
 
       controller.onScreenLock();
@@ -170,7 +172,9 @@ void main() {
       final controller = LifecycleController(
         clipboardSyncService: sync,
         settingsService: settings,
-      )..initialize();
+      );
+      // fakeAsync completes it on the next elapse.
+      unawaited(controller.initialize());
       async.elapse(const Duration(seconds: 1));
 
       controller.onScreenLock();
@@ -192,7 +196,9 @@ void main() {
       final controller = LifecycleController(
         clipboardSyncService: sync,
         settingsService: settings,
-      )..initialize();
+      );
+      // fakeAsync completes it on the next elapse.
+      unawaited(controller.initialize());
 
       // Let initialize() settle so the inactivity timer is running.
       async.elapse(const Duration(seconds: 1));
@@ -228,7 +234,9 @@ void main() {
       final controller = LifecycleController(
         clipboardSyncService: sync,
         settingsService: settings,
-      )..initialize();
+      );
+      // fakeAsync completes it on the next elapse.
+      unawaited(controller.initialize());
       async.elapse(const Duration(seconds: 1));
 
       controller.enterTrayMode();
@@ -250,7 +258,9 @@ void main() {
       final controller = LifecycleController(
         clipboardSyncService: sync,
         settingsService: settings,
-      )..initialize();
+      );
+      // fakeAsync completes it on the next elapse.
+      unawaited(controller.initialize());
       async.elapse(const Duration(seconds: 1));
 
       controller
@@ -274,7 +284,9 @@ void main() {
         final controller = LifecycleController(
           clipboardSyncService: sync,
           settingsService: settings,
-        )..initialize();
+        );
+        // fakeAsync completes it on the next elapse.
+        unawaited(controller.initialize());
         async.elapse(const Duration(seconds: 1));
         controller
           ..desktopPushActive = true
@@ -295,7 +307,9 @@ void main() {
         final controller = LifecycleController(
           clipboardSyncService: sync,
           settingsService: settings,
-        )..initialize();
+        );
+        // fakeAsync completes it on the next elapse.
+        unawaited(controller.initialize());
         async.elapse(const Duration(seconds: 1));
         // Push arriving while hidden, before the takeover delay, must not
         // resume a socket nothing closed (a resume also runs a catch-up).
@@ -321,7 +335,9 @@ void main() {
         final controller = LifecycleController(
           clipboardSyncService: sync,
           settingsService: settings,
-        )..initialize();
+        );
+        // fakeAsync completes it on the next elapse.
+        unawaited(controller.initialize());
         async.elapse(const Duration(seconds: 1));
 
         controller.desktopPushActive = true;
@@ -346,7 +362,9 @@ void main() {
         final controller = LifecycleController(
           clipboardSyncService: sync,
           settingsService: settings,
-        )..initialize();
+        );
+        // fakeAsync completes it on the next elapse.
+        unawaited(controller.initialize());
         async.elapse(const Duration(seconds: 1));
         controller
           ..enterTrayMode()
@@ -367,7 +385,9 @@ void main() {
         final controller = LifecycleController(
           clipboardSyncService: sync,
           settingsService: settings,
-        )..initialize();
+        );
+        // fakeAsync completes it on the next elapse.
+        unawaited(controller.initialize());
         async.elapse(const Duration(seconds: 1));
         controller
           ..enterTrayMode()
@@ -390,7 +410,9 @@ void main() {
       final controller = LifecycleController(
         clipboardSyncService: sync,
         settingsService: settings,
-      )..initialize();
+      );
+      // fakeAsync completes it on the next elapse.
+      unawaited(controller.initialize());
 
       // Settle init, then idle well past the threshold. No enterTrayMode:
       // the window stays visible, which is what should keep it on realtime.
@@ -411,7 +433,9 @@ void main() {
       final controller = LifecycleController(
         clipboardSyncService: sync,
         settingsService: settings,
-      )..initialize();
+      );
+      // fakeAsync completes it on the next elapse.
+      unawaited(controller.initialize());
 
       async.elapse(const Duration(seconds: 1));
 
@@ -441,7 +465,9 @@ void main() {
       final controller = LifecycleController(
         clipboardSyncService: sync,
         settingsService: settings,
-      )..initialize();
+      );
+      // fakeAsync completes it on the next elapse.
+      unawaited(controller.initialize());
       async.elapse(const Duration(seconds: 1));
 
       controller

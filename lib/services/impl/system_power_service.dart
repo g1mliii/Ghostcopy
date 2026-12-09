@@ -88,7 +88,8 @@ class SystemPowerService implements ISystemPowerService {
     _channel.setMethodCallHandler(null);
 
     // Close stream controller
-    _eventController.close();
+    // dispose() cannot wait, and nothing follows that needs it finished.
+    unawaited(_eventController.close());
   }
 
   /// Check if running on desktop platform

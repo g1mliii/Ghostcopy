@@ -350,8 +350,11 @@ void recordDiagnostic(
   String message, {
   Map<String, num>? data,
 }) {
-  Sentry.addBreadcrumb(
-    Breadcrumb(category: category, message: message, data: data),
+  // Recording a breadcrumb only queues it; nothing here needs it stored.
+  unawaited(
+    Sentry.addBreadcrumb(
+      Breadcrumb(category: category, message: message, data: data),
+    ),
   );
 }
 

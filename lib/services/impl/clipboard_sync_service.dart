@@ -476,7 +476,9 @@ class ClipboardSyncService implements IClipboardSyncService {
     _realtimeJoinStartedAt = null;
     final channel = _realtimeChannel;
     _realtimeChannel = null;
-    channel?.unsubscribe();
+    // The generation bump above already ignores anything this channel still
+    // delivers.
+    unawaited(channel?.unsubscribe());
   }
 
   Future<void> _seedPollBaseline(String userId) async {

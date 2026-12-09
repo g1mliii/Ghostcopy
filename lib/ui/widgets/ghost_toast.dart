@@ -140,7 +140,8 @@ class _GhostToastWidgetState extends State<_GhostToastWidget>
         );
 
     // Start entrance animation
-    _controller.forward();
+    // The animation runs on its own; nothing waits for it to finish.
+    unawaited(_controller.forward());
 
     // Auto-dismiss after duration - use Timer for cancellation (Fix #16)
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -152,11 +153,14 @@ class _GhostToastWidgetState extends State<_GhostToastWidget>
     if (_isDismissed) return;
     _isDismissed = true;
 
-    _controller.reverse().then((_) {
-      if (mounted) {
-        widget.onDismiss();
-      }
-    });
+    // The toast removes itself when the exit animation ends.
+    unawaited(
+      _controller.reverse().then((_) {
+        if (mounted) {
+          widget.onDismiss();
+        }
+      }),
+    );
   }
 
   @override

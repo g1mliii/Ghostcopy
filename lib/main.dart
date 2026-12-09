@@ -1332,9 +1332,10 @@ class _MyAppState extends State<MyApp> with WindowListener {
 
     if (_isDesktop()) {
       // Cancel stream subscription to prevent memory leaks
-      _powerEventSubscription?.cancel();
+      // dispose() cannot wait, and nothing follows that needs it finished.
+      unawaited(_powerEventSubscription?.cancel());
       _powerEventSubscription = null;
-      _gameModeMenuSub?.cancel();
+      unawaited(_gameModeMenuSub?.cancel());
       _gameModeMenuSub = null;
       if (Platform.isMacOS || Platform.isLinux) {
         locator<IAppUpdateService>()
@@ -1346,10 +1347,10 @@ class _MyAppState extends State<MyApp> with WindowListener {
       locator<IAuthService>().dispose();
       locator<IDeviceService>().dispose();
       locator<INotificationService>().dispose();
-      locator<ITrayService>().dispose();
-      locator<IHotkeyService>().dispose();
+      unawaited(locator<ITrayService>().dispose());
+      unawaited(locator<IHotkeyService>().dispose());
       locator<IGameModeService>().dispose();
-      locator<IWindowService>().dispose();
+      unawaited(locator<IWindowService>().dispose());
       locator<ILifecycleController>().dispose();
       locator<ISettingsService>().dispose();
       locator<IAutoStartService>().dispose();
@@ -1374,9 +1375,10 @@ class _MyAppState extends State<MyApp> with WindowListener {
       // Mobile disposal
 
       // Cancel FCM stream subscriptions to prevent memory leaks
-      widget.tokenRefreshSubscription?.cancel();
-      widget.foregroundMessageSubscription?.cancel();
-      widget.messageOpenedAppSubscription?.cancel();
+      // dispose() cannot wait, and nothing follows that needs it finished.
+      unawaited(widget.tokenRefreshSubscription?.cancel());
+      unawaited(widget.foregroundMessageSubscription?.cancel());
+      unawaited(widget.messageOpenedAppSubscription?.cancel());
 
       locator<IAuthService>().dispose();
       locator<IDeviceService>().dispose();

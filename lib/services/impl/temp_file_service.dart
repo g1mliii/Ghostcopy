@@ -167,7 +167,8 @@ class TempFileService implements ITempFileService {
 
     // Run cleanup every 15 minutes
     _periodicCleanupTimer = Timer.periodic(const Duration(minutes: 15), (_) {
-      cleanupTempFiles();
+      // Housekeeping on a timer: cleanupTempFiles catches its own failures.
+      unawaited(cleanupTempFiles());
     });
 
     debugPrint('[TempFileService] 🔄 Periodic cleanup started (every 15 min)');
