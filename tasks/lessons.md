@@ -58,6 +58,11 @@ Each entry should include:
   request. Related: an RLS `WITH CHECK` failure returns 42501/401, not the 400 a column
   constraint gives, so tightening a policy can silently change the status codes a client
   branches on.
+- **Enforced by**: `test/backend/rls_contract_test.mjs` pairs every per-table
+  denial (user A vs user B on clipboard, devices, link tokens, consent) with a
+  success-path check that A can still insert, update and delete A's own rows,
+  on the real `schema.sql` plus migrations. The waitlist itself is not in it;
+  `ON CONFLICT` on restricted tables stays a rule.
 
 
 ### 2026-09-16 - Called a build green because the .app directory existed
@@ -306,6 +311,12 @@ Each entry should include:
   than silently abandon the remaining setup. Also: `level: fatal` in Sentry
   means the error reached an unhandled-error handler, not that the process
   died. Check whether it did.
+- **Enforced by**: `StartupRecovery.optionalStep` (`lib/startup/startup_recovery.dart`)
+  is the guard, and `test/unit/startup/startup_recovery_test.dart` checks it
+  absorbs an Error, an Exception and a bare string without waiting on the
+  report. `test/linux/startup_smoke_test.py` fails a release build that exits
+  or never reaches its main window at launch. Neither proves a new step was
+  put behind the guard - that part stays a rule.
 
 ### 2026-09-25 - A checked return that was never checked
 
@@ -326,6 +337,10 @@ Each entry should include:
   the call was made to obtain, and fail at that point - an error raised where
   it happened names the right subsystem, which an error raised downstream
   never does.
+- **Enforced by** (this instance only): `startup_recovery_test.dart`'s
+  no-session case - startup skips registration rather than throwing when
+  sign-in leaves `currentUser` null. Checking returned values in general
+  stays a rule.
 
 ### 2026-09-25 - Told the user to copy a command that reads the clipboard
 
@@ -448,3 +463,9 @@ Each entry should include:
   no. Never put the probe and the subscription on the same `DBusClient`
   after a failed connect: a client whose first `_connect` threw keeps its
   completer and waits forever on every later call.
+- **Enforced by**: `test/linux/startup_smoke_test.py`, scenario
+  `no-session-bus`, which launches the release binary as namespaced root with
+  no `DBUS_SESSION_BUS_ADDRESS`. Verified: with the probe removed from
+  `NotificationService` it fails on this exact `_findUniqueName`
+  SocketException. It covers subscriptions made during startup; one added
+  behind a later user action is not reached.

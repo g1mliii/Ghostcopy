@@ -2,36 +2,15 @@
 
 Guide for coding agents working in the GhostCopy Flutter codebase.
 
-## Build & Test Commands
+Canonical for **code style**: everything under "Code Style Guidelines" and
+"Performance Optimizations" below. For build and test commands, architecture,
+platform notes, environment setup and the list of automated checks, see
+[`CLAUDE.md`](CLAUDE.md) - not repeated here so the two cannot drift (this
+file's copy of the commands had already gone stale: a bare
+`flutter build macos` does not work).
 
-```bash
-# Get dependencies
-flutter pub get
-
-# Run on specific platform
-flutter run -d windows
-flutter run -d macos
-flutter run -d android
-flutter run -d ios
-
-# Build release
-flutter build windows
-flutter build macos
-flutter build apk
-flutter build ios
-
-# Run all tests
-flutter test
-
-# Run single test file
-flutter test test/widget_test.dart
-
-# Analyze code (enforces linting rules)
-flutter analyze
-
-# Format code
-dart format lib test
-```
+Before pushing: `dart format --output=none --set-exit-if-changed lib test packages`,
+`flutter analyze`, and the relevant tests - CI's first step is the format check.
 
 ## Code Style Guidelines
 
@@ -444,18 +423,8 @@ Eliminates: 10-30ms stutter on first icon render
 
 ## Testing
 
-- **Framework**: `flutter_test` + `glados` for property-based testing
 - **Mocking**: Use `mocktail` package
-- Property tests: Minimum 100 iterations
-- Tag property tests: `**Feature: ghostcopy, Property N: description**`
-
-## Key Architectural Notes
-
-- **Sleep Mode**: Pause all `TickerProvider`s and non-essential streams when Spotlight hidden (zero-CPU)
-- **Bidirectional Sync**: Desktop ↔ Mobile via Supabase Realtime
-- **Auth Flow**: Anonymous by default, upgrade to email/password or Google OAuth
-- **Content Types**: Text, images, files, rich text (HTML/Markdown)
-- **Encryption**: Optional user passphrase for end-to-end encryption
+- Property tests, and which checks run where: see `CLAUDE.md` ("Testing")
 
 ## Platform Detection
 
