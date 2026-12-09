@@ -28,7 +28,4 @@ class GhostAnimations {
 
   /// Curve for entrance animations
   static const Curve entranceCurve = Curves.easeOut;
-
-  /// Curve for exit animations
-  static const Curve exitCurve = Curves.easeIn;
 }
