@@ -59,9 +59,7 @@ import 'services/impl/windows_push_service.dart';
 import 'services/lifecycle_controller.dart';
 import 'services/notification_service.dart';
 import 'services/obsidian_service.dart';
-import 'services/packaged_app_data.dart';
 import 'services/public_backend_config.dart';
-import 'services/reinstall_keychain_reset.dart';
 import 'services/security_service.dart';
 import 'services/settings_service.dart';
 import 'services/single_instance.dart';
@@ -74,9 +72,9 @@ import 'services/url_shortener_service.dart';
 import 'services/webhook_service.dart';
 import 'services/window_service.dart';
 import 'services/windows_package_service.dart';
+import 'startup/app_launch.dart';
 import 'startup/startup_recovery.dart';
 import 'ui/platform_adaptive.dart';
-import 'ui/screens/distribution_onboarding.dart';
 import 'ui/screens/mobile_main_screen.dart';
 import 'ui/screens/mobile_welcome_screen.dart';
 import 'ui/screens/spotlight_screen.dart';
@@ -284,57 +282,13 @@ Future<void> _writePendingCopy(ClipboardItem item) async {
 
 /// Everything runs inside crash reporting, startup included, so an error that
 /// stops the app coming up is reported too.
-Future<void> main(List<String> args) async {
-  // First of all, before Sentry opens its crash database or anything opens
-  // a file: a Store install keeps its data in its own package folders, which
-  // Windows deletes with it. A no-op everywhere else. See PackagedAppData.
-  //
-  // It has to run before Sentry is up, so a failure that must stop startup -
-  // a move that could not be put back - is kept and rethrown inside crash
-  // reporting below. Otherwise the app would not open and nothing would say
-  // why.
-  (Object, StackTrace)? stopped;
-  try {
-    await PackagedAppData.prepare();
-  } on PackagedAppDataRecoveryException catch (e, stack) {
-    stopped = (e, stack);
-  }
-
-  WidgetsFlutterBinding.ensureInitialized();
-  // Preserve fresh-install Keychain detection before onboarding writes preferences.
-  if (Platform.isIOS) await clearKeychainLeftByEarlierInstall();
-  // Only one desktop instance may run. Without this, the ghostcopy:// registry
-  // entry starts a whole second app every time Google OAuth redirects back -
-  // second window, second tray icon, second hotkey - and the callback lands in
-  // that new process, so the running app never signs in and the browser sits
-  // on the callback page forever.
-  //
-  // --send-file is exempt: it is a headless one-shot that uploads and exits
-  // without any UI, so a second process there is harmless and simpler.
-  if (_isDesktop() && !args.contains('--send-file')) {
-    final isPrimary = await SingleInstance.instance.acquire(args);
-    if (!isPrimary) {
-      // Arguments were handed to the running instance; nothing else to do.
-      exit(0);
-    }
-  }
-
-  await ensureDistributionConsent(headless: args.contains('--send-file'));
-
-  // No diagnostics SDK starts from a local receipt alone. It follows the
-  // server's classification: on for an allowed, opted-in independent adult,
-  // off for anything else.
-  final crashReporting = SentryCrashReportingService(
+Future<void> main(List<String> args) => AppLaunch(
+  createCrashReporting: () => SentryCrashReportingService(
     deferUntilAuthorized: true,
     authorization: CloudConsentService.authorization,
-  );
-  return crashReporting.run(() {
-    if (stopped case (final error, final stack)) {
-      Error.throwWithStackTrace(error, stack);
-    }
-    return _appMain(args, crashReporting);
-  });
-}
+  ),
+  runAppMain: _appMain,
+).launch(args);
 
 Future<void> _appMain(
   List<String> args,
@@ -658,22 +612,10 @@ Future<void> _appMain(
       trayService.initialize(),
     ]);
 
-    // Sync auto-start setting with system if needed
-    final autoStartEnabled = await settingsService.getAutoStartEnabled();
-    final systemAutoStartEnabled = await autoStartService.isEnabled();
-    // Not while Task Manager or a policy holds it: the request cannot change
-    // anything, so it only cost a blocking WinRT call on every launch - and
-    // once the user turned it back on in Task Manager, a saved "off" would
-    // undo that the next time the app started.
-    final autoStartLocked = await autoStartService.lock() != AutoStartLock.none;
-    if (!autoStartLocked && autoStartEnabled != systemAutoStartEnabled) {
-      // Sync setting with actual system state
-      if (autoStartEnabled) {
-        await autoStartService.enable();
-      } else {
-        await autoStartService.disable();
-      }
-    }
+    // Sync the auto-start setting with the system. Guarded: this used to be
+    // bare, so a failure here abandoned the hotkey, deep links and the rest
+    // of startup below (lessons.md, 2026-09-25).
+    await startupRecovery.syncAutoStart(settingsService, autoStartService);
 
     // Register global hotkey (Requirement 1.1, 3.4)
     // Saved shortcut, else defaultHotkey, to show the Spotlight window

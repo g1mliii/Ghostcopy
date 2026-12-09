@@ -4,8 +4,10 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../services/auth_service.dart';
+import '../services/auto_start_service.dart';
 import '../services/crash_reporting_service.dart';
 import '../services/device_service.dart';
+import '../services/settings_service.dart';
 
 /// The parts of desktop startup that must not stop the app coming up.
 ///
@@ -98,6 +100,28 @@ class StartupRecovery {
       deviceService.registerCurrentDevice,
     );
   }
+
+  /// Make the system's start-at-login match the saved setting in
+  /// [settingsService], through [autoStartService], without letting a failure
+  /// stop startup. Ported from #156, which caught that this step was unguarded.
+  Future<void> syncAutoStart(
+    ISettingsService settingsService,
+    IAutoStartService autoStartService,
+  ) => optionalStep('auto_start_sync', () async {
+    final autoStartEnabled = await settingsService.getAutoStartEnabled();
+    final systemAutoStartEnabled = await autoStartService.isEnabled();
+    // Not while Task Manager or a policy holds it: the request cannot change
+    // anything, so it only cost a blocking WinRT call on every launch - and
+    // once the user turned it back on in Task Manager, a saved "off" would
+    // undo that the next time the app started.
+    final autoStartLocked = await autoStartService.lock() != AutoStartLock.none;
+    if (autoStartLocked || autoStartEnabled == systemAutoStartEnabled) return;
+    if (autoStartEnabled) {
+      await autoStartService.enable();
+    } else {
+      await autoStartService.disable();
+    }
+  });
 
   /// Keep retrying the anonymous sign-in a launch could not complete.
   ///
