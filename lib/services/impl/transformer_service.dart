@@ -263,6 +263,9 @@ $userInfo''';
   }
 }
 
+/// The largest `exp`, in seconds, a DateTime can represent.
+const _maxExpirationSeconds = 8640000000000;
+
 /// Extract and format expiration info from JWT payload
 String _formatJwtExpirationSync(Map<String, dynamic> payload) {
   final expField = payload['exp'];
@@ -275,7 +278,15 @@ String _formatJwtExpirationSync(Map<String, dynamic> payload) {
         ? expField
         : int.tryParse(expField.toString()) ?? 0;
 
-    if (expirationSeconds == 0) {
+    // DateTime spans 100,000,000 days either side of the epoch. Outside that
+    // fromMillisecondsSinceEpoch throws a RangeError - an Error, which the
+    // Exception handler below lets through - so a token carrying, say,
+    // exp: 8796093022208 failed the whole decode instead of showing its
+    // payload. Compared without abs() or a multiply, either of which can
+    // overflow for the extreme ints a JSON payload may hold.
+    if (expirationSeconds == 0 ||
+        expirationSeconds > _maxExpirationSeconds ||
+        expirationSeconds < -_maxExpirationSeconds) {
       return ' Invalid expiration timestamp';
     }
 
