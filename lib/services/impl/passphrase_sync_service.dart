@@ -49,13 +49,6 @@ class PassphraseSyncService implements IPassphraseSyncService {
   @override
   Future<String?> getPassphraseFromCloud() async => null;
 
-  /// Whether this account still carries a backup written by an earlier build.
-  bool hasLegacyBackup() {
-    final user = _supabase.auth.currentUser;
-    if (user == null || user.isAnonymous) return false;
-    return user.userMetadata?[_storageKey] != null;
-  }
-
   @override
   Future<bool> deleteCloudBackup() async {
     final user = _supabase.auth.currentUser;

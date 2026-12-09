@@ -66,13 +66,8 @@ class GhostColors {
   static final primaryAlpha15 = primary.withValues(alpha: 0.15);
   static final primaryAlpha20 = primary.withValues(alpha: 0.2);
   static final primaryAlpha30 = primary.withValues(alpha: 0.3);
-  static final primaryAlpha50 = primary.withValues(alpha: 0.5);
   static final primaryAlpha70 = primary.withValues(alpha: 0.7);
   static final primaryAlpha80 = primary.withValues(alpha: 0.8);
-  static final primaryAlpha90 = primary.withValues(alpha: 0.9);
-
-  // Cached success alpha variants
-  static final successAlpha20 = success.withValues(alpha: 0.2);
 
   /// A palette colour at [alpha], made once per palette rather than on
   /// every access: (light, dark).
@@ -86,7 +81,6 @@ class GhostColors {
   static final _surfaceAlpha95 = _alphaPair(Colors.white, _darkSurface, 0.95);
   static final _textMutedAlpha30 = _alphaPair(_lightMuted, _darkMuted, 0.3);
   static final _textMutedAlpha50 = _alphaPair(_lightMuted, _darkMuted, 0.5);
-  static final _textMutedAlpha60 = _alphaPair(_lightMuted, _darkMuted, 0.6);
   static final _textMutedAlpha70 = _alphaPair(_lightMuted, _darkMuted, 0.7);
   static final _glassBorderAlpha30 = _alphaPair(
     _lightGlassBorder,
@@ -103,22 +97,14 @@ class GhostColors {
   // Placeholder and disabled text variants
   static Color get textMutedAlpha30 => _pick(_textMutedAlpha30);
   static Color get textMutedAlpha50 => _pick(_textMutedAlpha50);
-  static Color get textMutedAlpha60 => _pick(_textMutedAlpha60);
   static Color get textMutedAlpha70 => _pick(_textMutedAlpha70);
 
-  // Cached error alpha variants
-  static final errorAlpha10 = error.withValues(alpha: 0.1);
-  static final errorAlpha30 = error.withValues(alpha: 0.3);
-
   // Cached common Colors alpha variants (avoid creating in build methods)
-  static final whiteAlpha10 = Colors.white.withValues(alpha: 0.1);
-  static final whiteAlpha20 = Colors.white.withValues(alpha: 0.2);
   static final whiteAlpha60 = Colors.white.withValues(alpha: 0.6);
   static final whiteAlpha70 = Colors.white.withValues(alpha: 0.7);
 
   /// Dims a control while pressed on touch platforms.
   static final blackAlpha18 = Colors.black.withValues(alpha: 0.18);
-  static final blackAlpha50 = Colors.black.withValues(alpha: 0.5);
   static final redAlpha10 = Colors.red.withValues(alpha: 0.1);
   static final redAlpha30 = Colors.red.withValues(alpha: 0.3);
   static final redDarkAlpha20 = Colors.red.shade900.withValues(alpha: 0.2);

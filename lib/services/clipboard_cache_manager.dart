@@ -42,27 +42,6 @@ class ClipboardCacheManager {
   // ignore: prefer_constructors_over_static_methods
   static ClipboardCacheManager get instance => ClipboardCacheManager();
 
-  /// Verify singleton pattern in debug builds
-  static void assertSingleton() {
-    assert(() {
-      final instance1 = ClipboardCacheManager();
-      final instance2 = ClipboardCacheManager();
-      final instance3 = ClipboardCacheManager.instance;
-
-      if (instance1 != instance2 || instance2 != instance3) {
-        throw StateError(
-          'ClipboardCacheManager is not a singleton! '
-          'instance1=$instance1, instance2=$instance2, instance3=$instance3',
-        );
-      }
-
-      debugPrint(
-        '[ClipboardCache] ✓ Singleton verified: All instances identical',
-      );
-      return true;
-    }());
-  }
-
   /// Initialize cache manager (called once in constructor)
   void _initCacheManager() {
     // Held as a field, not constructed inline: CacheStore keeps its repository
@@ -111,21 +90,6 @@ class ClipboardCacheManager {
     }
   }
 
-  /// Remove multiple images from cache by URLs
-  ///
-  /// Call this when multiple items are deleted
-  Future<void> removeFiles(List<String> urls) async {
-    if (urls.isEmpty) return;
-
-    debugPrint('[ClipboardCache] 🗑️ Removing ${urls.length} items from cache');
-
-    for (final url in urls) {
-      await removeFile(url);
-    }
-
-    debugPrint('[ClipboardCache] ✓ Batch removal complete');
-  }
-
   /// Remove cached images whose clipboard item is gone from history.
   ///
   /// [validUrls] is the set of URLs that should survive; everything the cache
@@ -160,46 +124,6 @@ class ClipboardCacheManager {
     }
   }
 
-  /// Get cache statistics for monitoring
-  ///
-  /// Returns -1 counts only if the cache store cannot be read.
-  Future<CacheStats> getStats() async {
-    // Since flutter_cache_manager doesn't expose internal stats easily,
-    // we return configuration-based estimates
-    try {
-      await _infoRepository.open();
-      final objects = await _infoRepository.getAllObjects();
-      return CacheStats(
-        itemCount: objects.length,
-        totalSizeBytes: objects.fold<int>(
-          0,
-          (sum, object) => sum + (object.length ?? 0),
-        ),
-        maxItems: _maxCacheObjects,
-      );
-    } on Exception catch (e) {
-      debugPrint('[ClipboardCache] ⚠ Could not read cache stats: $e');
-      return const CacheStats(
-        itemCount: -1,
-        totalSizeBytes: -1,
-        maxItems: _maxCacheObjects,
-      );
-    }
-  }
-
-  /// Clear all cache (nuclear option)
-  ///
-  /// Call this only when user explicitly requests cache clear
-  Future<void> clearAll() async {
-    try {
-      debugPrint('[ClipboardCache] 💣 Clearing all cache');
-      await cacheManager.emptyCache();
-      debugPrint('[ClipboardCache] ✓ All cache cleared');
-    } on Exception catch (e) {
-      debugPrint('[ClipboardCache] ⚠ Failed to clear cache: $e');
-    }
-  }
-
   /// Shorten URL for logging (show filename only)
   String _shortUrl(String url) {
     try {
@@ -208,25 +132,5 @@ class ClipboardCacheManager {
     } on Exception {
       return url.substring(0, url.length > 50 ? 50 : url.length);
     }
-  }
-}
-
-/// Cache statistics
-class CacheStats {
-  const CacheStats({
-    required this.itemCount,
-    required this.totalSizeBytes,
-    required this.maxItems,
-  });
-
-  final int itemCount;
-  final int totalSizeBytes;
-  final int maxItems;
-
-  double get totalSizeMB => totalSizeBytes / (1024 * 1024);
-
-  @override
-  String toString() {
-    return 'CacheStats(items: $itemCount/$maxItems, size: ${totalSizeMB.toStringAsFixed(1)}MB)';
   }
 }
