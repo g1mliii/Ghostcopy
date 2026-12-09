@@ -54,10 +54,22 @@ import time
 
 APPLICATION_ID = 'com.ghostcopy.ghostcopy'
 
-# Kept in step with IDistributionConsentService in
-# lib/services/distribution_consent_service.dart. A stale version string makes
-# the app show first-run setup instead of starting, which this test reports.
-CONSENT_VERSION = '2026-11-12-v3'
+# Read from IDistributionConsentService in
+# lib/services/distribution_consent_service.dart, so bumping the notice does
+# not silently turn every run into a first-run-setup run. The fallback is only
+# for running this file outside a checkout.
+CONSENT_SOURCE = (Path(__file__).resolve().parents[2]
+                  / 'lib/services/distribution_consent_service.dart')
+FALLBACK_CONSENT_VERSION = '2026-11-12-v3'
+
+
+def consent_version():
+    if CONSENT_SOURCE.is_file():
+        match = re.search(r"static const version\s*=\s*'([^']+)'",
+                          CONSENT_SOURCE.read_text(encoding='utf-8'))
+        if match:
+            return match.group(1)
+    return FALLBACK_CONSENT_VERSION
 
 # Output that means an error escaped every handler, or the process died.
 # The Flutter engine prints uncaught Dart errors as
@@ -65,6 +77,9 @@ CONSENT_VERSION = '2026-11-12-v3'
 # release mode included, even though the app silences debugPrint there.
 FATAL_OUTPUT = [
     re.compile(r'Unhandled Exception'),
+    re.compile(r'EXCEPTION CAUGHT BY'),
+    re.compile(r'AddressSanitizer|UndefinedBehaviorSanitizer'),
+    re.compile(r'Stack Overflow', re.IGNORECASE),
     re.compile(r'\[FATAL:'),
     re.compile(r'Segmentation fault|core dumped|Aborted \(core'),
     re.compile(r'Gtk-ERROR|GLib-ERROR'),
@@ -93,7 +108,7 @@ def seed_preferences(data_home):
     receipt, which on its own keeps Sentry from starting.
     """
     receipt = {
-        'version': CONSENT_VERSION,
+        'version': consent_version(),
         'country': 'US',
         'ageGroup': 'adult',
         'termsAccepted': True,
@@ -221,9 +236,14 @@ def run_scenario(name, binary, workdir, display, xauthority, duration, online):
             if pattern.search(line):
                 problems.append(f'output: {line.strip()}')
     if exit_code is None and SETUP_WINDOW in windows:
-        problems.append('stopped at first-run setup - is CONSENT_VERSION current?')
+        problems.append('stopped at first-run setup - is the seeded receipt still valid?')
     elif exit_code is None and MAIN_WINDOW not in windows:
         problems.append('no "GhostCopy" window: startup never reached the window service')
+    # Sentry creates its native crash database on init. With the opt-out set
+    # and diagnostics declined it must never have started.
+    sentry = [str(path) for path in root.rglob('*sentry-native*')]
+    if sentry:
+        problems.append('Sentry started despite the opt-out: ' + ', '.join(sentry))
     if scenario['second_launch'] and 'SMOKE: second launch exited with 0' not in output:
         problems.append('the second launch did not hand over and exit 0')
     return problems, output, log_path
