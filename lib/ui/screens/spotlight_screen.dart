@@ -236,12 +236,12 @@ class _SpotlightScreenState extends State<SpotlightScreen>
         scheduleRebuild();
       }
     };
-    _viewModel
-      ..addListener(_viewModelListener)
-      ..initialize(); // Initialize ViewModel (loads history, sets up Realtime callback)
+    _viewModel.addListener(_viewModelListener);
+    // ViewModel initialization runs asynchronously from synchronous initState.
+    unawaited(_viewModel.initialize());
 
-    // Load settings for UI state
-    _initializeSettings();
+    // Load settings for UI state asynchronously from initState.
+    unawaited(_initializeSettings());
     unawaited(_viewModel.loadPinned());
 
     // Set up animations (100ms, ease-out - snappy spotlight appear)
@@ -330,7 +330,8 @@ class _SpotlightScreenState extends State<SpotlightScreen>
     // Check if we should open settings on startup
     if (widget.openSettingsOnShow) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _openSettings();
+        // Post-frame callback is synchronous; panel slide animation runs async.
+        unawaited(_openSettings());
       });
     }
 
@@ -345,11 +346,14 @@ class _SpotlightScreenState extends State<SpotlightScreen>
     // menu's window focused while the Spotlight is still hidden. Going to
     // the Spotlight from there runs showSpotlight, whose own focus follows;
     // answering this one too would open a composer in a hidden window.
-    windowManager.isFocused().then((isFocused) {
-      if (isFocused && mounted && !_lifecycleController.isInTrayMode) {
-        onWindowFocus();
-      }
-    });
+    // Initial focus check runs asynchronously from initState.
+    unawaited(
+      windowManager.isFocused().then((isFocused) {
+        if (isFocused && mounted && !_lifecycleController.isInTrayMode) {
+          onWindowFocus();
+        }
+      }),
+    );
   }
 
   @override
@@ -359,7 +363,8 @@ class _SpotlightScreenState extends State<SpotlightScreen>
     // Check if openSettingsOnShow changed to true
     if (!oldWidget.openSettingsOnShow && widget.openSettingsOnShow) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _openSettings();
+        // Post-frame callback is synchronous; panel slide animation runs async.
+        unawaited(_openSettings());
       });
     }
   }
@@ -542,7 +547,8 @@ class _SpotlightScreenState extends State<SpotlightScreen>
         // Trigger animation after window is ready
         final reopened = _hiddenSinceFocus;
         if (!_viewModel.isPinned || reopened) {
-          _animationController.forward(from: 0);
+          // Entry animation is fire-and-forget from post-frame callback.
+          unawaited(_animationController.forward(from: 0));
         }
         _hiddenSinceFocus = false;
 
@@ -581,8 +587,8 @@ class _SpotlightScreenState extends State<SpotlightScreen>
     // still on screen. Escape, the tray icon and unpinning still hide it.
     if (_viewModel.keepsOpen) return;
 
-    // Hide window when it loses focus (user clicks outside)
-    _windowService.hideSpotlight();
+    // Hide window when it loses focus (onWindowBlur is a synchronous callback).
+    unawaited(_windowService.hideSpotlight());
 
     // Aggressive Tray Optimization:
     // 1. The composer's payload is released by SpotlightViewModel.
@@ -864,12 +870,13 @@ class _SpotlightScreenState extends State<SpotlightScreen>
           actions: <Type, Action<Intent>>{
             DismissIntent: CallbackAction<DismissIntent>(
               onInvoke: (intent) {
-                // Handle Escape key - close active panel or hide window
+                // Handle Escape key - close active panel or hide window.
+                // CallbackAction.onInvoke is synchronous.
                 if (_activePanel != SpotlightPanel.none) {
-                  _closeActivePanel();
+                  unawaited(_closeActivePanel());
                 } else {
                   // The hide releases the composer's memory, as on blur.
-                  _windowService.hideSpotlight();
+                  unawaited(_windowService.hideSpotlight());
                 }
                 return null;
               },
@@ -1200,11 +1207,12 @@ class _SpotlightScreenState extends State<SpotlightScreen>
       tooltip: 'Settings',
       isActive: _showSettings,
       onTap: () {
+        // Button tap handler is synchronous; slide animations run fire-and-forget.
         if (_showSettings) {
-          _closeActivePanel();
+          unawaited(_closeActivePanel());
         } else {
           setState(() => _activePanel = SpotlightPanel.settings);
-          _settingsSlideController.forward();
+          unawaited(_settingsSlideController.forward());
         }
       },
     );
@@ -1252,11 +1260,12 @@ class _SpotlightScreenState extends State<SpotlightScreen>
       tooltip: 'Clipboard history',
       isActive: _showHistory,
       onTap: () {
+        // Button tap handler is synchronous; slide animations run fire-and-forget.
         if (_showHistory) {
-          _closeActivePanel();
+          unawaited(_closeActivePanel());
         } else {
           setState(() => _activePanel = SpotlightPanel.history);
-          _historySlideController.forward();
+          unawaited(_historySlideController.forward());
         }
       },
     );
@@ -2073,11 +2082,12 @@ class _SpotlightScreenState extends State<SpotlightScreen>
 
   /// Wrapper for history item delete - delegates to ViewModel
   void _handleHistoryItemDelete(ClipboardItem item) {
-    _viewModel.handleHistoryItemDelete(item);
+    // Delete callback from item tile is synchronous; ViewModel handles errors.
+    unawaited(_viewModel.handleHistoryItemDelete(item));
   }
 
   /// Handle closing the settings panel
-  void _handleSettingsClose() => _closeActivePanel();
+  void _handleSettingsClose() => unawaited(_closeActivePanel());
 
   /// Handle closing the auth panel.
   ///
@@ -2086,7 +2096,8 @@ class _SpotlightScreenState extends State<SpotlightScreen>
   /// the anonymous account's empty history on screen until encryption is
   /// toggled.
   void _handleAuthClose() {
-    _closeActivePanel();
+    // Synchronous panel close callback; slide reverse runs concurrently with refresh.
+    unawaited(_closeActivePanel());
     unawaited(_viewModel.refreshHistory());
   }
 

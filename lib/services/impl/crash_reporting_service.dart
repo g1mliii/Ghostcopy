@@ -359,8 +359,11 @@ void recordDiagnostic(
   String message, {
   Map<String, num>? data,
 }) {
-  Sentry.addBreadcrumb(
-    Breadcrumb(category: category, message: message, data: data),
+  // Fire-and-forget breadcrumb; never block callers on diagnostics.
+  unawaited(
+    Sentry.addBreadcrumb(
+      Breadcrumb(category: category, message: message, data: data),
+    ),
   );
 }
 

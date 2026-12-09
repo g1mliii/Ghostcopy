@@ -1291,11 +1291,12 @@ class SpotlightViewModel extends ChangeNotifier {
     _contentDetectionTimer = null;
     _historyReloadTimer?.cancel();
     _historyReloadTimer = null;
-    _authStateSubscription?.cancel();
+    // Synchronous ChangeNotifier.dispose cannot await subscription cancellation.
+    unawaited(_authStateSubscription?.cancel());
     _authStateSubscription = null;
     _errorClearTimer?.cancel();
     _errorClearTimer = null;
-    _gameModeSubscription?.cancel();
+    unawaited(_gameModeSubscription?.cancel());
     _encryptionService?.keyRevision.removeListener(hideEncryptionOffer);
     _gameModeSubscription = null;
 

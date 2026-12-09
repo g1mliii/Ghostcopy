@@ -131,13 +131,13 @@ class SmartActionButtons extends StatelessWidget {
     if (result.preview != null) {
       // Show decoded JWT in a bottom sheet
       if (context.mounted) {
-        _showJwtPreviewSheet(context, result.preview!);
+        await _showJwtPreviewSheet(context, result.preview!);
       }
     }
   }
 
-  void _showJwtPreviewSheet(BuildContext context, String preview) {
-    showModalBottomSheet<void>(
+  Future<void> _showJwtPreviewSheet(BuildContext context, String preview) {
+    return showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
       backgroundColor: GhostColors.surface,
@@ -215,8 +215,9 @@ class SmartActionButtons extends StatelessWidget {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: preview));
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: preview));
+                        if (!context.mounted) return;
                         Navigator.of(context).pop();
                         showGhostToast(
                           context,

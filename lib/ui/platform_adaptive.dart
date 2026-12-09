@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -77,7 +78,7 @@ class Adaptive {
   /// Haptics are fire-and-forget; a missing Taptic Engine is never worth
   /// surfacing to the user or failing the action for.
   static void _fire(Future<void> future) {
-    future.catchError((Object _) {});
+    unawaited(future.catchError((Object _) {}));
   }
 
   /// Scroll behaviour with the overscroll effect removed.

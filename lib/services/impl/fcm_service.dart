@@ -162,11 +162,11 @@ class FcmService implements IFcmService {
   void dispose() {
     debugPrint('[FcmService] Disposing service...');
 
-    // Cancel token refresh subscription to prevent memory leak
-    _tokenRefreshSubscription?.cancel();
+    // Synchronous dispose cannot await stream teardown.
+    unawaited(_tokenRefreshSubscription?.cancel());
     _tokenRefreshSubscription = null;
 
-    _tokenRefreshController.close();
+    unawaited(_tokenRefreshController.close());
     _initialized = false;
     debugPrint('[FcmService] ✅ Disposed');
   }

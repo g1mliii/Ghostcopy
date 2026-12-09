@@ -1331,10 +1331,10 @@ class _MyAppState extends State<MyApp> with WindowListener {
     _servicesDisposed = true;
 
     if (_isDesktop()) {
-      // Cancel stream subscription to prevent memory leaks
-      _powerEventSubscription?.cancel();
+      // Synchronous State.dispose teardown cannot await; fire-and-forget cleanup.
+      unawaited(_powerEventSubscription?.cancel());
       _powerEventSubscription = null;
-      _gameModeMenuSub?.cancel();
+      unawaited(_gameModeMenuSub?.cancel());
       _gameModeMenuSub = null;
       if (Platform.isMacOS || Platform.isLinux) {
         locator<IAppUpdateService>()
@@ -1342,14 +1342,14 @@ class _MyAppState extends State<MyApp> with WindowListener {
           ..dispose();
       }
 
-      // Dispose all services to prevent memory leaks
+      // Dispose all services to prevent memory leaks (synchronous teardown).
       locator<IAuthService>().dispose();
       locator<IDeviceService>().dispose();
       locator<INotificationService>().dispose();
-      locator<ITrayService>().dispose();
-      locator<IHotkeyService>().dispose();
+      unawaited(locator<ITrayService>().dispose());
+      unawaited(locator<IHotkeyService>().dispose());
       locator<IGameModeService>().dispose();
-      locator<IWindowService>().dispose();
+      unawaited(locator<IWindowService>().dispose());
       locator<ILifecycleController>().dispose();
       locator<ISettingsService>().dispose();
       locator<IAutoStartService>().dispose();
@@ -1371,12 +1371,12 @@ class _MyAppState extends State<MyApp> with WindowListener {
       // Note: securityService, transformerService, pushNotificationService
       // are stateless and don't need disposal
     } else {
-      // Mobile disposal
+      // Mobile disposal (synchronous State.dispose teardown cannot await).
 
       // Cancel FCM stream subscriptions to prevent memory leaks
-      widget.tokenRefreshSubscription?.cancel();
-      widget.foregroundMessageSubscription?.cancel();
-      widget.messageOpenedAppSubscription?.cancel();
+      unawaited(widget.tokenRefreshSubscription?.cancel());
+      unawaited(widget.foregroundMessageSubscription?.cancel());
+      unawaited(widget.messageOpenedAppSubscription?.cancel());
 
       locator<IAuthService>().dispose();
       locator<IDeviceService>().dispose();

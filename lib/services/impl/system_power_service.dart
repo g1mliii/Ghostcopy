@@ -87,8 +87,8 @@ class SystemPowerService implements ISystemPowerService {
     // Clear method call handler to prevent memory leaks
     _channel.setMethodCallHandler(null);
 
-    // Close stream controller
-    _eventController.close();
+    // Synchronous dispose cannot await stream controller close.
+    unawaited(_eventController.close());
   }
 
   /// Check if running on desktop platform

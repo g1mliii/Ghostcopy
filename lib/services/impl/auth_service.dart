@@ -1359,8 +1359,8 @@ class AuthService implements IAuthService {
     // Nothing is left to wait for the browser.
     cancelBrowserSignIn();
 
-    // Dispose GoogleSignIn instance to prevent memory leaks
-    _googleSignIn?.disconnect();
+    // Synchronous dispose cannot await; best-effort disconnect to avoid leaks.
+    unawaited(_googleSignIn?.disconnect());
     _googleSignIn = null;
 
     debugPrint('[AuthService] Disposed');

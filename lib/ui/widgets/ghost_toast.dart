@@ -139,8 +139,8 @@ class _GhostToastWidgetState extends State<_GhostToastWidget>
           ),
         );
 
-    // Start entrance animation
-    _controller.forward();
+    // Start entrance animation in initState (fire-and-forget TickerFuture).
+    unawaited(_controller.forward());
 
     // Auto-dismiss after duration - use Timer for cancellation (Fix #16)
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -152,11 +152,14 @@ class _GhostToastWidgetState extends State<_GhostToastWidget>
     if (_isDismissed) return;
     _isDismissed = true;
 
-    _controller.reverse().then((_) {
-      if (mounted) {
-        widget.onDismiss();
-      }
-    });
+    // Reverse animation runs asynchronously from synchronous dismiss callback.
+    unawaited(
+      _controller.reverse().then((_) {
+        if (mounted) {
+          widget.onDismiss();
+        }
+      }),
+    );
   }
 
   @override

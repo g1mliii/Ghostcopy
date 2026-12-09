@@ -303,16 +303,19 @@ class NotificationService implements INotificationService {
       debugPrint(
         '🔔 [NotificationService] Using system notification (Spotlight hidden)',
       );
-      _showSystemNotification(
-        message: displayMessage,
-        coalesceKey: message,
-        type: type,
-        // Reusing the id updates the existing banner in place instead of
-        // adding one per repeat - but only when the previous showing of THIS
-        // message was itself a system notification.
-        replaceId: isRepeat && _lastSystemNotificationMessage == message
-            ? _lastSystemNotificationId
-            : null,
+      // showToast is synchronous; system notification dispatch runs fire-and-forget.
+      unawaited(
+        _showSystemNotification(
+          message: displayMessage,
+          coalesceKey: message,
+          type: type,
+          // Reusing the id updates the existing banner in place instead of
+          // adding one per repeat - but only when the previous showing of THIS
+          // message was itself a system notification.
+          replaceId: isRepeat && _lastSystemNotificationMessage == message
+              ? _lastSystemNotificationId
+              : null,
+        ),
       );
     } else {
       // Use overlay when Spotlight is visible
@@ -542,10 +545,13 @@ class NotificationService implements INotificationService {
       debugPrint(
         '🔔 [NotificationService] Using system notification with action',
       );
-      _showSystemNotification(
-        message: message,
-        actionLabel: actionLabel,
-        onAction: onAction,
+      // showClickableToast is synchronous; system notification dispatch runs fire-and-forget.
+      unawaited(
+        _showSystemNotification(
+          message: message,
+          actionLabel: actionLabel,
+          onAction: onAction,
+        ),
       );
     } else {
       // Use clickable overlay when Spotlight is visible
@@ -663,7 +669,8 @@ class _ToastWidgetState extends State<_ToastWidget>
       ),
     );
 
-    _controller.forward();
+    // Start entrance animation in initState (fire-and-forget TickerFuture).
+    unawaited(_controller.forward());
   }
 
   @override
@@ -779,7 +786,8 @@ class _ClickableToastWidgetState extends State<_ClickableToastWidget>
       ),
     );
 
-    _controller.forward();
+    // Start entrance animation in initState (fire-and-forget TickerFuture).
+    unawaited(_controller.forward());
   }
 
   @override

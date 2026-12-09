@@ -1034,22 +1034,24 @@ class ClipboardRepository implements IClipboardRepository {
   ///
   /// Removes cached images that are no longer in visible history
   void _cleanupOrphanedCache(List<ClipboardItem> currentHistory) {
-    // Run in background, don't block history fetch
-    Future(() async {
-      try {
-        // Get URLs of all images in current history
-        final validUrls = currentHistory
-            .where((item) => item.isImage && item.content.isNotEmpty)
-            .map((item) => item.content)
-            .toSet();
+    // Run in background, don't block history fetch.
+    unawaited(
+      Future(() async {
+        try {
+          // Get URLs of all images in current history
+          final validUrls = currentHistory
+              .where((item) => item.isImage && item.content.isNotEmpty)
+              .map((item) => item.content)
+              .toSet();
 
-        // Clean up cache entries not in current history
-        await ClipboardCacheManager.instance.cleanupOrphaned(validUrls);
-      } on Exception catch (e) {
-        debugPrint('[Repository] ⚠ Background cache cleanup failed: $e');
-        // Swallow exception - cache cleanup is best effort
-      }
-    });
+          // Clean up cache entries not in current history
+          await ClipboardCacheManager.instance.cleanupOrphaned(validUrls);
+        } on Exception catch (e) {
+          debugPrint('[Repository] ⚠ Background cache cleanup failed: $e');
+          // Swallow exception - cache cleanup is best effort
+        }
+      }),
+    );
   }
 
   /// Only the phones read the offline copy back, so only they write one. A

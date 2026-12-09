@@ -144,18 +144,21 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
       if (!mounted || anonymous == _shownAnonymous) return;
       setState(() => _shownAnonymous = anonymous);
     });
-    _initializeEncryption().then((ready) {
-      // Use the same decryption verification as the encryption switch. The
-      // restore dialog alone only checks whether the passphrase can be saved.
-      if (!mounted || !ready || !widget.openPassphraseRestore) return;
-      if (_encryptionEnabled) return;
-      unawaited(_handleEncryptionToggle(true));
-    });
-    _loadDevices();
-    _loadAppInfo();
-    _loadUrlShorteningStatus();
-    _loadScreenshotProtection();
-    _loadDefaultDevices();
+    // Background initial loads triggered from synchronous initState.
+    unawaited(
+      _initializeEncryption().then((ready) {
+        // Use the same decryption verification as the encryption switch. The
+        // restore dialog alone only checks whether the passphrase can be saved.
+        if (!mounted || !ready || !widget.openPassphraseRestore) return;
+        if (_encryptionEnabled) return;
+        unawaited(_handleEncryptionToggle(true));
+      }),
+    );
+    unawaited(_loadDevices());
+    unawaited(_loadAppInfo());
+    unawaited(_loadUrlShorteningStatus());
+    unawaited(_loadScreenshotProtection());
+    unawaited(_loadDefaultDevices());
   }
 
   Future<void> _loadDefaultDevices() async {

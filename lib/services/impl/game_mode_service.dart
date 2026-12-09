@@ -122,7 +122,8 @@ class GameModeService implements IGameModeService {
   @override
   void dispose() {
     _isDisposed = true; // Set flag before cleanup
-    _isActiveController.close();
+    // Synchronous dispose cannot await controller close.
+    unawaited(_isActiveController.close());
     _notificationQueue.clear();
     _notificationCallback = null;
   }

@@ -165,9 +165,9 @@ class TempFileService implements ITempFileService {
     // Cancel existing timer if any
     _periodicCleanupTimer?.cancel();
 
-    // Run cleanup every 15 minutes
+    // Run cleanup every 15 minutes (best-effort background sweep).
     _periodicCleanupTimer = Timer.periodic(const Duration(minutes: 15), (_) {
-      cleanupTempFiles();
+      unawaited(cleanupTempFiles());
     });
 
     debugPrint('[TempFileService] 🔄 Periodic cleanup started (every 15 min)');

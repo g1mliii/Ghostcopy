@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/animation.dart';
 
 /// Connection modes for Supabase realtime management
@@ -64,7 +66,8 @@ class PausableAnimationController implements Pausable {
     // Only resume if the controller is currently animating
     // Don't start new animations automatically
     if (controller.isAnimating) {
-      controller.forward();
+      // Pausable.resume is synchronous; TickerFuture completes independently.
+      unawaited(controller.forward());
     }
   }
 }

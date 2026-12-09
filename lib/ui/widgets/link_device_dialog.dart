@@ -58,7 +58,8 @@ class _LinkDeviceDialogState extends State<LinkDeviceDialog> {
   @override
   void initState() {
     super.initState();
-    _generateQrCode();
+    // Initial QR generation runs asynchronously from synchronous initState.
+    unawaited(_generateQrCode());
   }
 
   @override

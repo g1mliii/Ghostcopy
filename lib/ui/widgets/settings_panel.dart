@@ -137,19 +137,19 @@ class _SettingsPanelState extends State<SettingsPanel> with CoalescedRebuild {
     _staleDurationMinutesNotifier = ValueNotifier<int>(
       widget.staleDurationMinutes,
     );
-    // Load async data immediately without waiting
-    _loadTargetDevices();
-    _loadAutoStartSetting();
-    _loadHotkey();
-    _loadEncryptionStatus();
-    _loadUrlShorteningStatus();
-    _loadWebhookStatus();
-    _loadAgentAccess();
-    _loadCommandLineTool();
+    // Load async data immediately without waiting (synchronous initState).
+    unawaited(_loadTargetDevices());
+    unawaited(_loadAutoStartSetting());
+    unawaited(_loadHotkey());
+    unawaited(_loadEncryptionStatus());
+    unawaited(_loadUrlShorteningStatus());
+    unawaited(_loadWebhookStatus());
+    unawaited(_loadAgentAccess());
+    unawaited(_loadCommandLineTool());
     if (widget.revealEncryption) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _revealEncryption());
     }
-    _loadObsidianStatus();
+    unawaited(_loadObsidianStatus());
 
     // Filtered to actual identity changes, for two reasons.
     //
@@ -181,8 +181,9 @@ class _SettingsPanelState extends State<SettingsPanel> with CoalescedRebuild {
 
       scheduleRebuild();
       // Encryption and device state are per-account, so they are stale too.
-      _loadEncryptionStatus();
-      _loadTargetDevices();
+      // Auth listener is synchronous; refresh both in the background.
+      unawaited(_loadEncryptionStatus());
+      unawaited(_loadTargetDevices());
     });
   }
 
@@ -227,22 +228,28 @@ class _SettingsPanelState extends State<SettingsPanel> with CoalescedRebuild {
     if (_webhookDebounceTimer?.isActive ?? false) {
       _webhookDebounceTimer?.cancel();
       // Fire-and-forget: SharedPreferences caches writes synchronously
-      widget.settingsService.setWebhookUrl(_webhookUrlController.text);
+      unawaited(
+        widget.settingsService.setWebhookUrl(_webhookUrlController.text),
+      );
     }
 
     // Execute any pending vault path write
     if (_vaultPathDebounceTimer?.isActive ?? false) {
       _vaultPathDebounceTimer?.cancel();
-      widget.settingsService.setObsidianVaultPath(
-        _obsidianVaultPathController.text,
+      unawaited(
+        widget.settingsService.setObsidianVaultPath(
+          _obsidianVaultPathController.text,
+        ),
       );
     }
 
     // Execute any pending file name write
     if (_fileNameDebounceTimer?.isActive ?? false) {
       _fileNameDebounceTimer?.cancel();
-      widget.settingsService.setObsidianFileName(
-        _obsidianFileNameController.text,
+      unawaited(
+        widget.settingsService.setObsidianFileName(
+          _obsidianFileNameController.text,
+        ),
       );
     }
   }
