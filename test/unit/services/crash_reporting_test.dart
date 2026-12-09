@@ -210,6 +210,55 @@ void main() {
     expect(ran, isTrue);
   });
 
+  group('crashReportingEnabledFor', () {
+    test('returns false outside release mode regardless of env var', () {
+      expect(
+        crashReportingEnabledFor(releaseMode: false, environment: const {}),
+        isFalse,
+      );
+      expect(
+        crashReportingEnabledFor(
+          releaseMode: false,
+          environment: const {crashReportingDisableEnvVar: '0'},
+        ),
+        isFalse,
+      );
+    });
+
+    test(
+      'returns true in release mode when disable env var is unset or false',
+      () {
+        expect(
+          crashReportingEnabledFor(releaseMode: true, environment: const {}),
+          isTrue,
+        );
+        for (final value in ['', '0', 'false', 'no', 'off']) {
+          expect(
+            crashReportingEnabledFor(
+              releaseMode: true,
+              environment: {crashReportingDisableEnvVar: value},
+            ),
+            isTrue,
+            reason: 'Expected "$value" to keep crash reporting enabled',
+          );
+        }
+      },
+    );
+
+    test('returns false in release mode when disable env var is truthy', () {
+      for (final value in ['1', 'true', 'TRUE', ' yes ', 'On']) {
+        expect(
+          crashReportingEnabledFor(
+            releaseMode: true,
+            environment: {crashReportingDisableEnvVar: value},
+          ),
+          isFalse,
+          reason: 'Expected "$value" to disable crash reporting',
+        );
+      }
+    });
+  });
+
   group('follows server authorization', () {
     const adult = CloudAuthorization(
       allowed: true,

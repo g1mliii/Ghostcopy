@@ -16,11 +16,46 @@ import '../packaged_app_data.dart';
 const _sentryDsn =
     'https://e0c0077d7dadc346ef2e6b41d508f583@o4511233616969728.ingest.us.sentry.io/4512145211392000';
 
+/// Environment variable that disables Sentry crash reporting at runtime,
+/// including in release builds (used by CI and local smoke tests so they never
+/// send events to production Sentry).
+const crashReportingDisableEnvVar = 'GHOSTCOPY_DISABLE_CRASH_REPORTING';
+
+/// Returns whether crash reporting should be enabled for [releaseMode] and
+/// [environment].
+///
+/// [releaseMode] enables reporting only for release builds.
+/// [environment] defaults to [Platform.environment]; setting
+/// [crashReportingDisableEnvVar] to `1`, `true`, `yes`, or `on`
+/// (case-insensitive) disables crash reporting even in release builds.
+@visibleForTesting
+bool crashReportingEnabledFor({
+  required bool releaseMode,
+  Map<String, String>? environment,
+}) {
+  if (!releaseMode) return false;
+  final raw = (environment ?? Platform.environment)[crashReportingDisableEnvVar]
+      ?.trim()
+      .toLowerCase();
+  return raw != '1' && raw != 'true' && raw != 'yes' && raw != 'on';
+}
+
 /// Crash reporting through Sentry, in release builds only.
 ///
 /// Debug and profile builds run the app directly: their errors are for the
 /// developer's console, not the project's issue list.
 class SentryCrashReportingService implements ICrashReportingService {
+  /// Creates a Sentry-backed crash reporting service.
+  ///
+  /// [enabled] overrides the default [crashReportingEnabledFor] check.
+  /// [deferUntilAuthorized] delays SDK initialization until server
+  /// authorization confirms an opted-in independent adult.
+  /// [authorization] notifies the service when server authorization changes.
+  /// [optedIn] reads the local diagnostics opt-in preference.
+  /// [initializeSdk] initializes the Sentry SDK (injectable for tests).
+  /// [stopSdk] shuts down the Sentry SDK (injectable for tests).
+  /// [environment] overrides [Platform.environment] when checking
+  /// [crashReportingDisableEnvVar].
   SentryCrashReportingService({
     bool? enabled,
     this.deferUntilAuthorized = false,
@@ -28,7 +63,13 @@ class SentryCrashReportingService implements ICrashReportingService {
     Future<bool> Function()? optedIn,
     Future<void> Function()? initializeSdk,
     Future<void> Function()? stopSdk,
-  }) : _enabled = enabled ?? kReleaseMode,
+    Map<String, String>? environment,
+  }) : _enabled =
+           enabled ??
+           crashReportingEnabledFor(
+             releaseMode: kReleaseMode,
+             environment: environment,
+           ),
        _authorization = authorization,
        _optedIn = optedIn ?? _receiptOptedIn,
        _initializeSdk = initializeSdk ?? _initializeSentry,

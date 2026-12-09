@@ -57,7 +57,7 @@ jobs:
           clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev
           libayatana-appindicator3-dev libkeybinder-3.0-dev liblzma-dev
           libcurl4-openssl-dev libssl-dev libwayland-dev libwayland-bin
-          desktop-file-utils xvfb librsvg2-common
+          desktop-file-utils xvfb librsvg2-common dbus iproute2
       - name: Test native clipboard events
         run: bash test/linux/run_native_tests.sh
       - name: Test installation and updates
@@ -73,6 +73,8 @@ jobs:
           test/unit/services/clipboard_sync_service_test.dart
       - run: bash tool/build_linux.sh
       - run: python3 test/linux/cli_smoke_test.py build/linux/x64/release/bundle/ghostcopy-agent
+      - name: Degraded-environment startup smoke test
+        run: python3 test/linux/startup_smoke_test.py build/linux/x64/release/bundle/ghostcopy
       - run: python3 tool/package_linux.py
       # The release tarball, checksum and latest.json, ready to publish with
       # the gh commands in docs/linux-cachyos.md. Built on Ubuntu 24.04, whose
