@@ -1,83 +1,51 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'dart:ui';
 
-import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:ghostcopy_agent/agent_protocol.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'app/app_startup.dart';
 import 'locator.dart';
 import 'models/clipboard_item.dart';
 import 'models/clipboard_limits.dart';
 import 'repositories/clipboard_repository.dart';
 import 'services/account_prompt_store.dart';
 import 'services/agent_command_handler.dart';
-import 'services/app_review_service.dart';
 import 'services/app_update_service.dart';
 import 'services/auth_service.dart';
 import 'services/auto_start_service.dart';
 import 'services/clipboard_sync_service.dart';
 import 'services/cloud_consent_service.dart';
-import 'services/command_line_tool_service.dart';
-import 'services/crash_reporting_service.dart';
-import 'services/desktop_push_service.dart';
 import 'services/device_service.dart';
-import 'services/diagnostic_file_log.dart';
 import 'services/distribution_consent_service.dart';
 import 'services/fcm_service.dart';
 import 'services/file_type_service.dart';
 import 'services/game_mode_service.dart';
 import 'services/hotkey_service.dart';
-import 'services/impl/auth_service.dart';
-import 'services/impl/clipboard_sync_service.dart';
-import 'services/impl/game_mode_service.dart';
-import 'services/impl/hotkey_service.dart';
-import 'services/impl/lifecycle_controller.dart';
 import 'services/impl/linux_app_update_service.dart';
-import 'services/impl/linux_auto_start_service.dart';
-import 'services/impl/linux_clipboard_reader.dart';
-import 'services/impl/linux_hotkey_service.dart';
-import 'services/impl/linux_power_service.dart';
-import 'services/impl/macos_push_service.dart';
 import 'services/impl/notification_service.dart';
-import 'services/impl/pkce_verifier_store.dart';
-import 'services/impl/security_service.dart';
-import 'services/impl/system_power_service.dart';
-import 'services/impl/transformer_service.dart';
 import 'services/impl/tray_service.dart';
-import 'services/impl/window_service.dart';
-import 'services/impl/windows_package_service.dart';
-import 'services/impl/windows_push_service.dart';
 import 'services/lifecycle_controller.dart';
 import 'services/notification_service.dart';
 import 'services/obsidian_service.dart';
-import 'services/packaged_app_data.dart';
 import 'services/public_backend_config.dart';
-import 'services/push_notification_service.dart';
-import 'services/reinstall_keychain_reset.dart';
-import 'services/security_service.dart';
 import 'services/settings_service.dart';
-import 'services/single_instance.dart';
 import 'services/system_power_service.dart';
 import 'services/temp_file_service.dart';
 import 'services/timeout_http_client.dart';
-import 'services/transformer_service.dart';
 import 'services/tray_service.dart';
 import 'services/url_shortener_service.dart';
 import 'services/webhook_service.dart';
 import 'services/window_service.dart';
 import 'services/windows_package_service.dart';
 import 'ui/platform_adaptive.dart';
-import 'ui/screens/distribution_onboarding.dart';
 import 'ui/screens/mobile_main_screen.dart';
 import 'ui/screens/mobile_welcome_screen.dart';
 import 'ui/screens/spotlight_screen.dart';
@@ -89,10 +57,10 @@ import 'ui/viewmodels/spotlight_viewmodel.dart';
 import 'ui/widgets/cloud_access_guard.dart';
 import 'ui/widgets/tray_menu_window.dart';
 import 'utils/auth_callback.dart';
-import 'utils/file_picker_setup.dart';
 import 'utils/platform_label.dart';
 import 'utils/windows_registry.dart';
-import 'utils/windows_working_set.dart';
+
+export 'app/app_startup.dart' show recoverSession, startAuthAndDevice;
 
 // Configuration - These values are safe to be public
 // Security comes from Supabase Row-Level Security (RLS) policies, not hiding these keys
@@ -285,686 +253,43 @@ Future<void> _writePendingCopy(ClipboardItem item) async {
 
 /// Everything runs inside crash reporting, startup included, so an error that
 /// stops the app coming up is reported too.
-Future<void> main(List<String> args) async {
-  // First of all, before Sentry opens its crash database or anything opens
-  // a file: a Store install keeps its data in its own package folders, which
-  // Windows deletes with it. A no-op everywhere else. See PackagedAppData.
-  //
-  // It has to run before Sentry is up, so a failure that must stop startup -
-  // a move that could not be put back - is kept and rethrown inside crash
-  // reporting below. Otherwise the app would not open and nothing would say
-  // why.
-  (Object, StackTrace)? stopped;
-  try {
-    await PackagedAppData.prepare();
-  } on PackagedAppDataRecoveryException catch (e, stack) {
-    stopped = (e, stack);
-  }
-
-  WidgetsFlutterBinding.ensureInitialized();
-  // Preserve fresh-install Keychain detection before onboarding writes preferences.
-  if (Platform.isIOS) await clearKeychainLeftByEarlierInstall();
-  // Only one desktop instance may run. Without this, the ghostcopy:// registry
-  // entry starts a whole second app every time Google OAuth redirects back -
-  // second window, second tray icon, second hotkey - and the callback lands in
-  // that new process, so the running app never signs in and the browser sits
-  // on the callback page forever.
-  //
-  // --send-file is exempt: it is a headless one-shot that uploads and exits
-  // without any UI, so a second process there is harmless and simpler.
-  if (_isDesktop() && !args.contains('--send-file')) {
-    final isPrimary = await SingleInstance.instance.acquire(args);
-    if (!isPrimary) {
-      // Arguments were handed to the running instance; nothing else to do.
-      exit(0);
-    }
-  }
-
-  await ensureDistributionConsent(headless: args.contains('--send-file'));
-
-  // No diagnostics SDK starts from a local receipt alone. It follows the
-  // server's classification: on for an allowed, opted-in independent adult,
-  // off for anything else.
-  final crashReporting = SentryCrashReportingService(
-    deferUntilAuthorized: true,
-    authorization: CloudConsentService.authorization,
-  );
-  return crashReporting.run(() {
-    if (stopped case (final error, final stack)) {
-      Error.throwWithStackTrace(error, stack);
-    }
-    return _appMain(args, crashReporting);
-  });
-}
-
-Future<void> _appMain(
-  List<String> args,
-  SentryCrashReportingService crashReporting,
-) async {
-  WidgetsFlutterBinding.ensureInitialized();
-  locator.registerSingleton<SentryCrashReportingService>(crashReporting);
-
-  // Flutter's image cache defaults to 100MB / 1000 images, which is sized for
-  // an app that scrolls through photos. This one shows small history
-  // thumbnails and at most one preview, so the default is a ceiling it would
-  // never need but could still reach - decoded clipboard images are large.
-  PaintingBinding.instance.imageCache
-    ..maximumSizeBytes = 24 << 20
-    ..maximumSize = 100;
-
-  // debugPrint is NOT stripped from release builds - it formats its argument
-  // and pushes it through a throttling queue. This app is always resident and
-  // logs on the 5-second clipboard tick and once per history item, so in
-  // release that is a steady drip of string building and timer work for output
-  // nobody can read. Silence it there; debug and profile builds are untouched.
-  //
-  // A test build can opt in to a small log file of how clips reach a desktop
-  // - realtime, push, the tray poll - since a release build gives no other
-  // way to see it. Off in production. See DiagnosticFileLog.
-  if (kReleaseMode) {
-    if (DiagnosticFileLog.enabled && (Platform.isWindows || Platform.isMacOS)) {
-      debugPrint = DiagnosticFileLog.print;
-      unawaited(DiagnosticFileLog.open());
-    } else {
-      debugPrint = (message, {wrapWidth}) {};
-    }
-  }
-
-  // Suppress RawKeyboard assertion errors on Windows (known Flutter issue)
-  // This occurs when Windows sends key events with invalid modifier flags
-  // The assertion doesn't affect functionality - it's just noisy debug output
-  // See: https://github.com/flutter/flutter/issues/93594
-  if (Platform.isWindows) {
-    // Crash reporting installed its own handler first; hand everything but
-    // the suppressed assertion on to it, rather than replace it.
-    final reportError = FlutterError.onError;
-    FlutterError.onError = (details) {
-      // Suppress known RawKeyboard assertion on Windows
-      if (details.exception is AssertionError &&
-          details.exception.toString().contains('RawKeyDownEvent') &&
-          details.exception.toString().contains('_keysPressed.isNotEmpty')) {
-        debugPrint(
-          '[Main] ⚠️ Suppressed RawKeyboard assertion (known Windows issue)',
-        );
-        return;
-      }
-      // Everything else goes where it would have gone.
-      if (reportError != null) {
-        reportError(details);
-      } else {
-        FlutterError.presentError(details);
-      }
-    };
-  }
-
-  // Check if app was launched at startup (for hidden mode)
-  final launchedAtStartup = args.contains('--launched-at-startup');
-
-  // Start periodic cleanup timer (every 15 minutes)
-  TempFileService.instance.startPeriodicCleanup();
-
-  // Sweep last session's temp files, but do not hold startup for it.
-  //
-  // This walks the temp directory, and on a cold start that disk work measured
-  // ~340ms - longer than Supabase.initialize() beside it, so it, not Supabase,
-  // was setting the length of the await below. Nothing on the startup path
-  // depends on the sweep: it is housekeeping for files already orphaned by a
-  // previous run, and a few more seconds on disk costs nothing.
-  unawaited(
-    TempFileService.instance.cleanupTempFiles().catchError((Object e) {
-      debugPrint('[Main] ⚠️ Temp file cleanup failed: $e');
-    }),
-  );
-
-  // Supabase keeps PKCE verifiers here rather than in storage of its own, so
-  // AuthService can forget one when a browser sign-in is abandoned.
-  final pkceStore = PkceVerifierStore();
-
-  // Answers whether this process is running from inside an MSIX package, which
-  // decides how the app registers itself with Windows: directly in HKCU when
-  // it runs unpackaged, or not at all when the package manifest has already
-  // declared the same things. Constructed before the parallel group below
-  // because two members of it ask.
-  final windowsPackage = WindowsPackageService();
-
-  // PARALLEL GROUP 1: Independent startup operations
-  await Future.wait([
-    // Initialize Supabase with session persistence
-    Supabase.initialize(
-      url: _supabaseUrl,
-      publishableKey: _supabasePublishableKey,
-      // A deadline on every request; see TimeoutHttpClient.
-      httpClient: TimeoutHttpClient(),
-      // supabase_flutter starts its own AppLinks deep-link observer that calls
-      // getSessionFromUrl directly, bypassing _handleDeepLinkArgs. Its default
-      // predicate accepts any URI carrying access_token, so without this the
-      // session-injection hole stays open on that route.
-      authOptions: FlutterAuthClientOptions(
-        detectSessionInUriPredicate: _acceptAuthCallbackUri,
-        pkceAsyncStorage: pkceStore,
-      ),
+Future<void> main(List<String> args) {
+  return AppStartup().launch(
+    args,
+    hooks: AppStartupHooks(
+      acceptAuthCallbackUri: _acceptAuthCallbackUri,
+      takeEarlyEmailLink: () {
+        final link = _earlyEmailLink;
+        _earlyEmailLink = null;
+        return link;
+      },
+      handleDeepLinkArgs: _handleDeepLinkArgs,
+      sendFileFromCommandLine: _sendFileFromCommandLine,
+      sendSharedFile: _sendSharedFile,
+      invokeSendClipboard: _invokeSendClipboard,
+      registerWindowsUrlScheme: _registerWindowsUrlScheme,
+      registerWindowsContextMenu: _registerWindowsContextMenu,
+      firebaseBackgroundHandler: _firebaseBackgroundHandler,
+      buildDesktopApp: ({required launchedAtStartup}) =>
+          MyApp(launchedAtStartup: launchedAtStartup),
+      buildMobileApp:
+          ({
+            required fcmTokenFuture,
+            required tokenRefreshSubscription,
+            required foregroundMessageSubscription,
+            required messageOpenedAppSubscription,
+          }) => MyApp(
+            fcmTokenFuture: fcmTokenFuture,
+            tokenRefreshSubscription: tokenRefreshSubscription,
+            foregroundMessageSubscription: foregroundMessageSubscription,
+            messageOpenedAppSubscription: messageOpenedAppSubscription,
+          ),
     ),
-
-    // Register custom URL scheme for OAuth callbacks (Windows only).
-    // Both of these no-op inside an MSIX package, where the manifest declares
-    // the same things and the HKCU writes would be virtualized away.
-    if (Platform.isWindows) _registerWindowsUrlScheme(windowsPackage),
-    if (Platform.isWindows) _registerWindowsContextMenu(windowsPackage),
-  ]);
-
-  // Initialize services that depend on Supabase
-  CloudConsentService.currentAccessToken = () =>
-      Supabase.instance.client.auth.currentSession?.accessToken;
-  final deviceService = DeviceService();
-  final authService = AuthService(
-    deviceService: deviceService,
-    pkceStore: pkceStore,
-    beforeGuestCreation: CloudConsentService.instance.beforeGuestCreation,
-    beforeAccountChange: crashReporting.pauseForAccountChange,
-    recreateGuestAfterSignOut: () => !CloudConsentService.parentManaged.value,
-    pauseCloudSetup: () async {
-      final prefs = await loadConsentPreferences();
-      await prefs.setBool(IDistributionConsentService.cloudPausedKey, true);
-    },
-    beforeIndependentAuth: () async {
-      if (CloudConsentService.parentManaged.value) {
-        throw Exception(
-          'Use parent-managed setup and device linking for this account.',
-        );
-      }
-    },
-    authorizeCloud: () async {
-      final session = Supabase.instance.client.auth.currentSession;
-      if (session == null) throw Exception('Sign in required.');
-      final consent = await CloudConsentService.instance.authorize(
-        session.accessToken,
-      );
-      if (!consent.allowed) throw Exception('Cloud authorization required.');
-    },
   );
-
-  locator
-    ..registerSingleton<IAuthService>(authService)
-    ..registerSingleton<IDeviceService>(deviceService);
-
-  // Launched from the Explorer context menu ("Send with GhostCopy"). Send the
-  // file and exit WITHOUT building a window, tray icon or hotkey - otherwise
-  // every right-click would leave a second instance and a duplicate tray icon
-  // behind. This runs before any UI is created for that reason.
-  final sendFileIndex = args.indexOf('--send-file');
-  if (sendFileIndex != -1 && sendFileIndex + 1 < args.length) {
-    final result = await _sendFileFromCommandLine(
-      args[sendFileIndex + 1],
-      authService,
-    );
-    exit(result);
-  }
-
-  // PARALLEL GROUP 2: Auth and Device initialization (both depend on Supabase)
-  //
-  // Guarded, because everything after this point is what makes the app
-  // reachable at all - the tray icon, the global hotkey, the window. These
-  // three awaits used to be bare, so any failure in them abandoned the rest of
-  // _appMain and left a process running with no tray icon, no hotkey and no
-  // way to reach it. That is worse than a crash, which at least ends.
-  //
-  // Seen in production 2026-09-25: a fatal StateError, "User not
-  // authenticated. Cannot register device.", from a run where anonymous
-  // sign-in did not leave a session behind. Registering a device is not worth
-  // the app for, and neither is signing in - the auth panel can retry.
-  if (_isDesktop()) {
-    await startAuthAndDevice(authService, deviceService, crashReporting);
-  } else {
-    // Mobile: Only initialize device service. The welcome screen registers
-    // the device after auth, so there is nothing to guard here yet.
-    await deviceService.initialize();
-  }
-
-  // An email link that launched the app arrived while Supabase was still
-  // initialising, before there was an AuthService to redeem it with.
-  final earlyEmailLink = _earlyEmailLink;
-  if (earlyEmailLink != null) {
-    _earlyEmailLink = null;
-    unawaited(_handleDeepLinkArgs([earlyEmailLink]));
-  }
-
-  // Initialize services (desktop only)
-  if (_isDesktop()) {
-    // Initialize core services first
-    final trayService = TrayService();
-    final hotkeyService = LinuxClipboardReader.isWayland
-        ? LinuxHotkeyService(onSendClipboard: _invokeSendClipboard)
-        : HotkeyService();
-    final gameModeService = GameModeService();
-    final settingsService = SettingsService();
-    final autoStartService = Platform.isLinux
-        ? LinuxAutoStartService()
-        : AutoStartService(windowsPackageService: windowsPackage);
-    final clipboardRepository = ClipboardRepository.instance;
-
-    // Register generic services
-    locator
-      ..registerSingleton<ITrayService>(trayService)
-      ..registerSingleton<IHotkeyService>(hotkeyService)
-      ..registerSingleton<IGameModeService>(gameModeService)
-      ..registerSingleton<ISettingsService>(settingsService)
-      ..registerSingleton<IAutoStartService>(autoStartService)
-      ..registerSingleton<IClipboardRepository>(clipboardRepository);
-
-    if (Platform.isMacOS) {
-      locator
-        ..registerSingleton<IAppUpdateService>(AppUpdateService())
-        ..registerSingleton<ICommandLineToolService>(CommandLineToolService());
-    }
-    // Before any Attach or Save as: see prepareFilePicker.
-    unawaited(prepareFilePicker(isMacOS: Platform.isMacOS));
-
-    // Initialize stateless utility services (singletons for consistency)
-    final securityService = SecurityService();
-    final transformerService = TransformerService();
-    final pushNotificationService = PushNotificationService();
-    final urlShortenerService = UrlShortenerService();
-    final webhookService = WebhookService();
-    final obsidianService = ObsidianService();
-
-    // Register stateless utility services
-    locator
-      ..registerSingleton<ISecurityService>(securityService)
-      ..registerSingleton<ITransformerService>(transformerService)
-      ..registerSingleton<IPushNotificationService>(pushNotificationService)
-      ..registerSingleton<IUrlShortenerService>(urlShortenerService)
-      ..registerSingleton<IWebhookService>(webhookService)
-      ..registerSingleton<IObsidianService>(obsidianService);
-
-    // Initialize settings service first (required by other services)
-    await settingsService.initialize();
-    locator.registerSingleton<AccountPromptStore>(
-      await AccountPromptStore.open(),
-    );
-
-    // Before the sync service, which announces received clips from the moment
-    // it subscribes. The window service it also uses depends on the sync
-    // service through LifecycleController, so it is attached further down.
-    final notificationService = NotificationService(
-      gameModeService: gameModeService,
-    );
-    locator.registerSingleton<INotificationService>(notificationService);
-
-    // Initialize background clipboard sync service
-    final clipboardSyncService = ClipboardSyncService(
-      clipboardRepository: clipboardRepository,
-      settingsService: settingsService,
-      securityService: securityService,
-      notificationService: notificationService,
-      gameModeService: gameModeService,
-      urlShortenerService: urlShortenerService,
-      webhookService: webhookService,
-      obsidianService: obsidianService,
-    );
-
-    // PARALLEL GROUP 3: ClipboardSync and SystemPower (independent)
-    final systemPowerService = Platform.isLinux
-        ? LinuxPowerService()
-        : SystemPowerService();
-    await Future.wait([
-      clipboardSyncService.initialize(),
-      systemPowerService.initialize(),
-    ]);
-
-    locator
-      ..registerSingleton<IClipboardSyncService>(clipboardSyncService)
-      ..registerSingleton<ISystemPowerService>(systemPowerService);
-
-    // Started without a session - offline, or the anonymous sign-in failed.
-    // Nothing else would ever try again: the sync service declined to
-    // subscribe, and neither reconnecting nor opening the Spotlight signs in.
-    if (authService.currentUser == null) {
-      unawaited(
-        recoverSession(
-          authService,
-          deviceService,
-          onRecovered: clipboardSyncService.reinitializeForUser,
-        ),
-      );
-    }
-
-    // Create LifecycleController for Tray Mode and connection management
-    // Must be created AFTER clipboardSyncService and settingsService
-    final lifecycleController = LifecycleController(
-      clipboardSyncService: clipboardSyncService,
-      settingsService: settingsService,
-    );
-    locator.registerSingleton<ILifecycleController>(lifecycleController);
-
-    // Initialize lifecycle controller (loads feature flags, starts monitoring)
-    await lifecycleController.initialize();
-
-    // Note: Power event stream subscription is set up in MyApp.initState()
-    // to ensure it can be properly cancelled in dispose()
-
-    // Initialize services with lifecycle support
-    final windowService = WindowService(
-      lifecycleController: lifecycleController,
-    );
-    locator.registerSingleton<IWindowService>(windowService);
-    notificationService.attachWindowService(windowService);
-
-    // Register ViewModels and other factories
-    setupLocator();
-
-    // PARALLEL GROUP 4: Independent UI services
-    await Future.wait([
-      autoStartService.initialize(),
-      windowService.initialize(),
-      trayService.initialize(),
-    ]);
-
-    // Sync auto-start setting with system if needed
-    final autoStartEnabled = await settingsService.getAutoStartEnabled();
-    final systemAutoStartEnabled = await autoStartService.isEnabled();
-    // Not while Task Manager or a policy holds it: the request cannot change
-    // anything, so it only cost a blocking WinRT call on every launch - and
-    // once the user turned it back on in Task Manager, a saved "off" would
-    // undo that the next time the app started.
-    final autoStartLocked = await autoStartService.lock() != AutoStartLock.none;
-    if (!autoStartLocked && autoStartEnabled != systemAutoStartEnabled) {
-      // Sync setting with actual system state
-      if (autoStartEnabled) {
-        await autoStartService.enable();
-      } else {
-        await autoStartService.disable();
-      }
-    }
-
-    // Register global hotkey (Requirement 1.1, 3.4)
-    // Saved shortcut, else defaultHotkey, to show the Spotlight window
-    // Note: We'll set the callback in MyApp since it needs state access
-
-    // Complete OAuth when the browser hands us back a ghostcopy:// callback -
-    // either in this launch's arguments (app was closed) or forwarded from a
-    // later launch by SingleInstance (app was already running). Without this
-    // nothing ever consumed the callback, so signing in with Google appeared
-    // to do nothing and left the browser tab open.
-    unawaited(_handleDeepLinkArgs(args));
-
-    // The `ghostcopy` command line and its MCP server, on the same channel.
-    // Wired here, with everything a send needs in place; until now the
-    // channel tells a command GhostCopy is still starting.
-    locator.registerSingleton<IAgentCommandHandler>(
-      AgentCommandHandler(
-        authService: authService,
-        clipboardRepository: locator<IClipboardRepository>(),
-        deviceService: deviceService,
-        settingsService: locator<ISettingsService>(),
-        sendFile: (path, targets) =>
-            _sendSharedFile(path, authService, targets: targets),
-        accountPromptStore: locator.maybeGet<AccountPromptStore>(),
-      ),
-    );
-    SingleInstance.instance.commandHandler =
-        locator<IAgentCommandHandler>().handle;
-
-    // SingleInstance.listen, not .incomingArguments.listen: the server starts
-    // accepting connections inside acquire() near the top of main, but this
-    // runs only after Supabase and the rest of desktop setup. A broadcast
-    // stream has no replay, so a callback forwarded in that window would be
-    // dropped. listen() flushes that backlog.
-    SingleInstance.instance.listen((forwarded) {
-      unawaited(_handleDeepLinkArgs(forwarded.split(' ')));
-      // Whether to surface the window, by what the launch was for. The rule
-      // used to be "show unless it is a ghostcopy:// URL", which had both
-      // interesting cases backwards.
-      //
-      //   --send-file  The Explorer verb. It exists so the user does not have
-      //                to open the app; a window appearing is the opposite of
-      //                the point. A toast already confirms the send.
-      //   ghostcopy:// A browser sign-in coming back. The user left the app to
-      //                authenticate and expects to land in it - and the
-      //                callback page's own "Nothing happened? Open GhostCopy"
-      //                link is this exact URL, so suppressing it made that
-      //                link appear to do nothing at all.
-      //   anything else  Someone launched the app. Show it.
-      final isExplorerSend = forwarded.contains('--send-file');
-      if (!isExplorerSend) {
-        debugPrint('[Main] Second launch - showing Spotlight');
-        unawaited(locator<IWindowService>().showSpotlight());
-      }
-    });
-
-    // A launch that never shows the window never hides it either, so the
-    // tray path that trims the working set does not run - and that is the
-    // commonest state of all for this app: started at login and left alone.
-    // Trim once startup has settled, so it is not paid for only by users who
-    // happen to open the Spotlight and close it again.
-    unawaited(
-      Future<void>.delayed(windowsStartupTrimDelay, () async {
-        // Skipped if the user got there first. Trimming a window that is on
-        // screen only faults its pages straight back in; the hide path will
-        // trim when it is closed.
-        if (windowService.isVisible) return;
-        await trimWindowsWorkingSet();
-      }),
-    );
-
-    // After the device row exists, which the push token is written to.
-    // Not awaited: on macOS it waits on APNs, and nothing here needs it.
-    unawaited(
-      startDesktopPush(
-        settings: locator<ISettingsService>(),
-        devices: deviceService,
-        auth: authService,
-        sync: clipboardSyncService,
-        lifecycle: lifecycleController,
-      ),
-    );
-
-    // The window starts hidden, and tray mode is otherwise entered only by
-    // hideSpotlight. Without this a desktop launched at login and never
-    // opened ran neither the tray health check nor the push takeover.
-    // Linux's first-launch Spotlight goes through showSpotlight, which
-    // leaves tray mode again.
-    if (!windowService.isVisible) lifecycleController.enterTrayMode();
-
-    runApp(MyApp(launchedAtStartup: launchedAtStartup));
-  } else {
-    // Mobile app - initialize Firebase and FCM (optional)
-    FcmService? fcmService;
-    // Deliberately a Future, not an awaited String. See where it is assigned.
-    Future<String?>? fcmTokenFuture;
-    // ignore: cancel_subscriptions - Subscriptions are cancelled in MyApp.dispose()
-    StreamSubscription<String>? tokenRefreshSubscription;
-    // ignore: cancel_subscriptions - Subscriptions are cancelled in MyApp.dispose()
-    StreamSubscription<RemoteMessage>? foregroundMessageSubscription;
-    // ignore: cancel_subscriptions - Subscriptions are cancelled in MyApp.dispose()
-    StreamSubscription<RemoteMessage>? messageOpenedAppSubscription;
-
-    // Both before anything registers this device or sends a clip, and both
-    // independent of each other - so started together rather than one after the
-    // other, as the desktop branch above already does. The device name is read
-    // synchronously from here on and resolving a phone's model is a
-    // platform-channel round trip, so it has to be settled before the first
-    // send: `devices` is uniquely indexed on
-    // (user_id, device_type, device_name).
-    final settingsService = SettingsService();
-    await Future.wait([
-      ClipboardRepository.initializeDeviceName(),
-      settingsService.initialize(),
-    ]);
-    appAppearance.value = await settingsService.getThemeMode();
-    debugPrint('[App] ✅ Settings service initialized for mobile');
-    // Before runApp: MyApp.initState reads it synchronously to decide whether
-    // the welcome screen shows. The prefs instance is already loaded above.
-    final accountPromptStore = await AccountPromptStore.open();
-    locator
-      ..registerSingleton<ISettingsService>(settingsService)
-      ..registerSingleton<AccountPromptStore>(accountPromptStore)
-      ..registerSingleton<IAppReviewService>(
-        AppReviewService(await loadConsentPreferences()),
-      )
-      // Core mobile services required by screens/viewmodels even when
-      // Firebase/FCM is not configured.
-      ..registerSingleton<IClipboardRepository>(ClipboardRepository.instance)
-      ..registerSingleton<ISecurityService>(SecurityService())
-      ..registerSingleton<ITransformerService>(TransformerService());
-
-    try {
-      await Firebase.initializeApp();
-      await FirebaseMessaging.instance.setAutoInitEnabled(true);
-      debugPrint('[App] ✅ Firebase initialized for mobile');
-
-      // Register background message handler (must be before other FCM setup)
-      FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
-      debugPrint('[App] ✅ Firebase background message handler registered');
-
-      // Initialize FCM service for push notifications
-      fcmService = FcmService();
-      await fcmService.initialize();
-
-      locator.registerSingleton<IFcmService>(fcmService);
-
-      // Configure Android notification channel for clipboard sync
-      if (Platform.isAndroid) {
-        final channel = AndroidNotificationChannel(
-          'clipboard_sync', // Channel ID
-          'Clipboard Sync', // Channel name
-          description: 'Notifications for clipboard synchronization',
-          importance:
-              Importance.high, // High importance for heads-up notifications
-          playSound: false, // Silent for invisible sync (adjust if needed)
-          enableVibration:
-              false, // No vibration for invisible sync (adjust if needed)
-        );
-
-        final flutterLocalNotificationsPlugin =
-            FlutterLocalNotificationsPlugin();
-
-        await flutterLocalNotificationsPlugin
-            .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin
-            >()
-            ?.createNotificationChannel(channel);
-
-        debugPrint(
-          '[App] ✅ Android notification channel created: clipboard_sync',
-        );
-      }
-
-      // Start fetching the FCM token, but do NOT wait for it here.
-      //
-      // getToken() is a network round trip to Google's registration servers -
-      // routinely 1-3s on a cold start, and unbounded on a bad connection. It
-      // used to be awaited before runApp(), so every launch held on a blank
-      // screen for it even though nothing in the first frame needs a push token:
-      // both consumers (device registration, and the welcome screen's
-      // post-sign-in callback) run well after the UI is on screen and simply
-      // await this future when they get there.
-      fcmTokenFuture = fcmService.getToken().then((token) {
-        debugPrint(
-          token != null
-              ? '[App] FCM token ready'
-              : '[App] ⚠️ No FCM token - push will not arrive',
-        );
-        return token;
-      });
-
-      // Nothing awaits this future until after startup, so an early failure
-      // would otherwise surface as an unhandled async error and take down the
-      // zone. Push is optional; startup is not.
-      unawaited(
-        fcmTokenFuture.catchError((Object e) {
-          debugPrint('[App] ⚠️ FCM token fetch failed: $e');
-          return null;
-        }),
-      );
-
-      // Listen for token refresh and update device (store subscription for cleanup)
-      tokenRefreshSubscription = fcmService.tokenRefreshStream.listen((
-        newToken,
-      ) async {
-        debugPrint('[App] 🔄 FCM token refreshed, updating device...');
-        // updateFcmToken() silently returns when the device has not been
-        // registered yet, and a refresh can land before startup registration
-        // finishes - dropping the new token and leaving a dead one on the row.
-        // registerCurrentDevice() upserts and now carries the token, so this
-        // is safe in one write.
-        try {
-          await deviceService.registerCurrentDevice(fcmToken: newToken);
-        } on Exception catch (e) {
-          debugPrint('[App] ⚠️ Could not store refreshed FCM token: $e');
-        }
-      });
-
-      // Handle foreground messages (when app is running) - store subscription
-      foregroundMessageSubscription = FirebaseMessaging.onMessage.listen((
-        message,
-      ) {
-        debugPrint('[FCM Foreground] Received message: ${message.messageId}');
-
-        final clipboardContent =
-            (message.data['clipboard_content'] as String?) ?? '';
-        final deviceType =
-            (message.data['device_type'] as String?) ?? 'Another device';
-
-        if (clipboardContent.isNotEmpty) {
-          debugPrint(
-            '[FCM Foreground] Auto-copying content from $deviceType to clipboard',
-          );
-          // In foreground, we can copy directly to clipboard
-          // (Note: In background, Android native service handles it)
-        }
-      });
-
-      // Handle notification tap (when app is in background or terminated) - store subscription
-      messageOpenedAppSubscription = FirebaseMessaging.onMessageOpenedApp
-          .listen((message) {
-            debugPrint('[FCM Tap] Notification tapped: ${message.messageId}');
-
-            final clipboardContent =
-                (message.data['clipboard_content'] as String?) ?? '';
-            if (clipboardContent.isNotEmpty) {
-              debugPrint(
-                '[FCM Tap] Handling notification tap with clipboard content',
-              );
-              // Content already copied by CopyActivity or native handler
-            }
-          });
-    } on Exception catch (e) {
-      debugPrint(
-        '[App] ⚠️  Firebase initialization skipped (not configured): $e',
-      );
-      debugPrint(
-        '[App] Push notifications will not work until Firebase is configured',
-      );
-    }
-
-    // Draw behind the status and navigation bars.
-    //
-    // The strip beside a punch-hole or notch holds only the clock, signal and
-    // battery - the OS draws those over whatever is underneath. Leaving it as
-    // an opaque bar wasted a band of screen on every modern phone. The AppBar
-    // now extends up into it (Material adds MediaQuery.padding.top to its own
-    // height automatically), so the header's surface colour runs to the very
-    // top and its content still begins below the cutout.
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    SystemChrome.setSystemUIOverlayStyle(
-      appearanceOverlayStyle(isLight: GhostColors.isLight),
-    );
-
-    runApp(
-      MyApp(
-        fcmTokenFuture: fcmTokenFuture,
-        tokenRefreshSubscription: tokenRefreshSubscription,
-        foregroundMessageSubscription: foregroundMessageSubscription,
-        messageOpenedAppSubscription: messageOpenedAppSubscription,
-      ),
-    );
-  }
 }
 
 /// Check if running on desktop platform
-bool _isDesktop() {
-  return Platform.isWindows || Platform.isMacOS || Platform.isLinux;
-}
+bool _isDesktop() => AppStartup.isDesktopPlatform();
 
 // Global Supabase client accessor
 final supabase = Supabase.instance.client;
@@ -2190,154 +1515,6 @@ Future<void> _listenForSharedFiles(IAuthService authService) async {
     if (pending != null && pending.isNotEmpty) await sendAll(pending);
   } on PlatformException catch (e) {
     debugPrint('[Share] Could not drain pending shared files: $e');
-  }
-}
-
-/// Sign in and register this device, without letting either stop startup.
-///
-/// Both steps are things the app is better off without than blocked by. A
-/// desktop that cannot reach Supabase still has to put its tray icon up and
-/// listen for the hotkey, so the user can see it is running and sign in when
-/// the network comes back; a device row that fails to register costs a name in
-/// a list, and the next launch writes it.
-///
-/// The failures this absorbs are not hypothetical:
-///   * offline at launch, where `signInAnonymously` throws;
-///   * a sign-in that returns without a session, which left `currentUser` null
-///     and made `registerCurrentDevice` throw a StateError - the crash this
-///     function was written for;
-///   * `deviceService.initialize()` failing, which makes registration throw a
-///     different StateError.
-/// Each is reported as handled, so they stay visible without being counted as
-/// crashes.
-@visibleForTesting
-Future<void> startAuthAndDevice(
-  IAuthService authService,
-  IDeviceService deviceService,
-  ICrashReportingService crashReporting,
-) async {
-  // Reports below are not awaited: on Windows they go out over HTTP, and this
-  // runs before the tray and hotkey exist, so an offline launch - the case
-  // these guards are for - would otherwise stall on them.
-  try {
-    await Future.wait([authService.initialize(), deviceService.initialize()]);
-  } on Object catch (error, stackTrace) {
-    unawaited(
-      crashReporting.reportHandled(
-        error,
-        stackTrace,
-        context: 'auth_and_device_init',
-      ),
-    );
-  }
-
-  // Checked rather than assumed: the guard above means reaching here proves
-  // nothing about the session. registerCurrentDevice would only return false
-  // without one, but skipping it says why in the log.
-  if (authService.currentUser == null) {
-    debugPrint(
-      '[Main] ⚠️ No session after init - skipping device registration',
-    );
-    return;
-  }
-
-  try {
-    await deviceService.registerCurrentDevice();
-  } on Object catch (error, stackTrace) {
-    unawaited(
-      crashReporting.reportHandled(
-        error,
-        stackTrace,
-        context: 'register_current_device',
-      ),
-    );
-  }
-}
-
-// ignore: cancel_subscriptions - lives as long as the app does
-StreamSubscription<AuthState>? _desktopPushAuthSubscription;
-
-/// Let OS push stand in for the tray's realtime connection, on macOS (FCM)
-/// and the packaged Windows build (WNS). Off unless the desktop_push_enabled
-/// flag is on, and a desktop where push cannot start keeps realtime as before.
-/// See DesktopPushCoordinator.
-Future<void> startDesktopPush({
-  required ISettingsService settings,
-  required IDeviceService devices,
-  required IAuthService auth,
-  required IClipboardSyncService sync,
-  required ILifecycleController lifecycle,
-}) async {
-  if (!Platform.isMacOS && !Platform.isWindows) return;
-  try {
-    if (!await settings.isDesktopPushEnabled()) return;
-    final push = Platform.isMacOS
-        ? MacPushService(deviceService: devices)
-        : WindowsPushService(deviceService: devices);
-    final coordinator = DesktopPushCoordinator(
-      push: push,
-      sync: sync,
-      lifecycle: lifecycle,
-    );
-    if (!await coordinator.start()) {
-      push.dispose();
-      return;
-    }
-    // The token belongs to the install, but it is stored on the signed-in
-    // account's device row, so a new account needs it written again.
-    var userId = auth.currentUserId;
-    await _desktopPushAuthSubscription?.cancel();
-    _desktopPushAuthSubscription = auth.authStateChanges.listen((state) {
-      final id = state.session?.user.id;
-      if (id == null || id == userId) return;
-      userId = id;
-      unawaited(push.reregister());
-    });
-    debugPrint('[Main] ✅ Desktop push started');
-  } on Object catch (e) {
-    debugPrint('[Main] Desktop push unavailable: $e');
-  }
-}
-
-/// Keep retrying the anonymous sign-in a launch could not complete.
-///
-/// On success the device is registered and [onRecovered] rebinds whatever was
-/// waiting on a session. Stops without doing anything if a session appears
-/// some other way - the user signing in through the auth panel handles its
-/// own rebinding. Backs off to one attempt every five minutes, so an app left
-/// offline all day costs almost nothing.
-@visibleForTesting
-Future<void> recoverSession(
-  IAuthService authService,
-  IDeviceService deviceService, {
-  required void Function() onRecovered,
-  List<Duration> backoff = const [
-    Duration(seconds: 15),
-    Duration(seconds: 30),
-    Duration(minutes: 1),
-    Duration(minutes: 2),
-    Duration(minutes: 5),
-  ],
-}) async {
-  for (var attempt = 0; ; attempt++) {
-    await Future<void>.delayed(backoff[min(attempt, backoff.length - 1)]);
-    if (authService.currentUser != null) return;
-    try {
-      await authService.initialize();
-    } on Object catch (e) {
-      debugPrint('[Main] Session retry ${attempt + 1} failed: $e');
-      continue;
-    }
-    if (authService.currentUser == null) continue;
-
-    debugPrint('[Main] ✅ Session recovered after ${attempt + 1} retries');
-    try {
-      await deviceService.registerCurrentDevice();
-    } on Object catch (e) {
-      debugPrint('[Main] Device registration after recovery failed: $e');
-    }
-    onRecovered();
-    return;
   }
 }
 
