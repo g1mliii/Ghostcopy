@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'dart:ui';
 
 import 'package:firebase_core/firebase_core.dart';
@@ -75,6 +74,7 @@ import 'services/url_shortener_service.dart';
 import 'services/webhook_service.dart';
 import 'services/window_service.dart';
 import 'services/windows_package_service.dart';
+import 'startup/startup_recovery.dart';
 import 'ui/platform_adaptive.dart';
 import 'ui/screens/distribution_onboarding.dart';
 import 'ui/screens/mobile_main_screen.dart';
@@ -342,6 +342,8 @@ Future<void> _appMain(
 ) async {
   WidgetsFlutterBinding.ensureInitialized();
   locator.registerSingleton<SentryCrashReportingService>(crashReporting);
+  // Startup steps that report and continue rather than stop the app.
+  final startupRecovery = StartupRecovery(crashReporting);
 
   // Flutter's image cache defaults to 100MB / 1000 images, which is sized for
   // an app that scrolls through photos. This one shows small history
@@ -512,7 +514,7 @@ Future<void> _appMain(
   // sign-in did not leave a session behind. Registering a device is not worth
   // the app for, and neither is signing in - the auth panel can retry.
   if (_isDesktop()) {
-    await startAuthAndDevice(authService, deviceService, crashReporting);
+    await startupRecovery.startAuthAndDevice(authService, deviceService);
   } else {
     // Mobile: Only initialize device service. The welcome screen registers
     // the device after auth, so there is nothing to guard here yet.
@@ -617,7 +619,7 @@ Future<void> _appMain(
     // subscribe, and neither reconnecting nor opening the Spotlight signs in.
     if (authService.currentUser == null) {
       unawaited(
-        recoverSession(
+        startupRecovery.recoverSession(
           authService,
           deviceService,
           onRecovered: clipboardSyncService.reinitializeForUser,
@@ -2192,67 +2194,6 @@ Future<void> _listenForSharedFiles(IAuthService authService) async {
   }
 }
 
-/// Sign in and register this device, without letting either stop startup.
-///
-/// Both steps are things the app is better off without than blocked by. A
-/// desktop that cannot reach Supabase still has to put its tray icon up and
-/// listen for the hotkey, so the user can see it is running and sign in when
-/// the network comes back; a device row that fails to register costs a name in
-/// a list, and the next launch writes it.
-///
-/// The failures this absorbs are not hypothetical:
-///   * offline at launch, where `signInAnonymously` throws;
-///   * a sign-in that returns without a session, which left `currentUser` null
-///     and made `registerCurrentDevice` throw a StateError - the crash this
-///     function was written for;
-///   * `deviceService.initialize()` failing, which makes registration throw a
-///     different StateError.
-/// Each is reported as handled, so they stay visible without being counted as
-/// crashes.
-@visibleForTesting
-Future<void> startAuthAndDevice(
-  IAuthService authService,
-  IDeviceService deviceService,
-  ICrashReportingService crashReporting,
-) async {
-  // Reports below are not awaited: on Windows they go out over HTTP, and this
-  // runs before the tray and hotkey exist, so an offline launch - the case
-  // these guards are for - would otherwise stall on them.
-  try {
-    await Future.wait([authService.initialize(), deviceService.initialize()]);
-  } on Object catch (error, stackTrace) {
-    unawaited(
-      crashReporting.reportHandled(
-        error,
-        stackTrace,
-        context: 'auth_and_device_init',
-      ),
-    );
-  }
-
-  // Checked rather than assumed: the guard above means reaching here proves
-  // nothing about the session. registerCurrentDevice would only return false
-  // without one, but skipping it says why in the log.
-  if (authService.currentUser == null) {
-    debugPrint(
-      '[Main] ⚠️ No session after init - skipping device registration',
-    );
-    return;
-  }
-
-  try {
-    await deviceService.registerCurrentDevice();
-  } on Object catch (error, stackTrace) {
-    unawaited(
-      crashReporting.reportHandled(
-        error,
-        stackTrace,
-        context: 'register_current_device',
-      ),
-    );
-  }
-}
-
 // ignore: cancel_subscriptions - lives as long as the app does
 StreamSubscription<AuthState>? _desktopPushAuthSubscription;
 
@@ -2295,48 +2236,6 @@ Future<void> startDesktopPush({
     debugPrint('[Main] ✅ Desktop push started');
   } on Object catch (e) {
     debugPrint('[Main] Desktop push unavailable: $e');
-  }
-}
-
-/// Keep retrying the anonymous sign-in a launch could not complete.
-///
-/// On success the device is registered and [onRecovered] rebinds whatever was
-/// waiting on a session. Stops without doing anything if a session appears
-/// some other way - the user signing in through the auth panel handles its
-/// own rebinding. Backs off to one attempt every five minutes, so an app left
-/// offline all day costs almost nothing.
-@visibleForTesting
-Future<void> recoverSession(
-  IAuthService authService,
-  IDeviceService deviceService, {
-  required void Function() onRecovered,
-  List<Duration> backoff = const [
-    Duration(seconds: 15),
-    Duration(seconds: 30),
-    Duration(minutes: 1),
-    Duration(minutes: 2),
-    Duration(minutes: 5),
-  ],
-}) async {
-  for (var attempt = 0; ; attempt++) {
-    await Future<void>.delayed(backoff[min(attempt, backoff.length - 1)]);
-    if (authService.currentUser != null) return;
-    try {
-      await authService.initialize();
-    } on Object catch (e) {
-      debugPrint('[Main] Session retry ${attempt + 1} failed: $e');
-      continue;
-    }
-    if (authService.currentUser == null) continue;
-
-    debugPrint('[Main] ✅ Session recovered after ${attempt + 1} retries');
-    try {
-      await deviceService.registerCurrentDevice();
-    } on Object catch (e) {
-      debugPrint('[Main] Device registration after recovery failed: $e');
-    }
-    onRecovered();
-    return;
   }
 }
 

@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghostcopy/main.dart';
 import 'package:ghostcopy/services/auth_service.dart';
 import 'package:ghostcopy/services/crash_reporting_service.dart';
 import 'package:ghostcopy/services/device_service.dart';
+import 'package:ghostcopy/startup/startup_recovery.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Both service interfaces are wide and this only exercises three members of
@@ -77,6 +77,16 @@ class _RecordingReporter implements ICrashReportingService {
   }
 }
 
+/// A reporter whose send never completes, as one offline might not.
+class _HangingReporter extends _RecordingReporter {
+  @override
+  Future<void> reportHandled(
+    Object error,
+    StackTrace stackTrace, {
+    required String context,
+  }) => Completer<void>().future;
+}
+
 /// A stand-in for a signed-in user. Only its non-nullness is read here.
 User _someUser() => User(
   id: 'f0f0f0f0-0000-4000-8000-000000000000',
@@ -91,12 +101,55 @@ void main() {
 
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  group('optionalStep', () {
+    test('a step that completes reports nothing and says so', () async {
+      final reporter = _RecordingReporter();
+      final ok = await StartupRecovery(
+        reporter,
+      ).optionalStep('step', () async {});
+      expect(ok, isTrue);
+      expect(reporter.contexts, isEmpty);
+    });
+
+    // An Error, not an Exception, is what escaped _appMain and left a
+    // process with no tray icon (lessons.md, 2026-09-25).
+    for (final failure in <Object>[
+      StateError('User not authenticated. Cannot register device.'),
+      Exception('offline'),
+      'a bare string, as package:dbus throws',
+    ]) {
+      test(
+        'a step throwing ${failure.runtimeType} is reported and absorbed',
+        () async {
+          final reporter = _RecordingReporter();
+          final ok = await StartupRecovery(reporter).optionalStep(
+            'register_current_device',
+            () async => Error.throwWithStackTrace(failure, StackTrace.current),
+          );
+          expect(ok, isFalse);
+          expect(reporter.contexts, ['register_current_device']);
+          expect(reporter.errors, [failure]);
+        },
+      );
+    }
+
+    test(
+      'a step that never reports back does not block on the report',
+      () async {
+        final ok = await StartupRecovery(
+          _HangingReporter(),
+        ).optionalStep('step', () async => throw Exception('x'));
+        expect(ok, isFalse);
+      },
+    );
+  });
+
   test('the happy path initializes both and registers the device', () async {
     final auth = _FakeAuth(user: _someUser());
     final device = _FakeDevice();
     final reporter = _RecordingReporter();
 
-    await startAuthAndDevice(auth, device, reporter);
+    await StartupRecovery(reporter).startAuthAndDevice(auth, device);
 
     expect(auth.initialized, isTrue);
     expect(device.initialized, isTrue);
@@ -116,7 +169,7 @@ void main() {
       );
       final reporter = _RecordingReporter();
 
-      await startAuthAndDevice(auth, device, reporter);
+      await StartupRecovery(reporter).startAuthAndDevice(auth, device);
 
       expect(
         device.registerAttempted,
@@ -132,7 +185,7 @@ void main() {
     final device = _FakeDevice();
     final reporter = _RecordingReporter();
 
-    await startAuthAndDevice(auth, device, reporter);
+    await StartupRecovery(reporter).startAuthAndDevice(auth, device);
 
     expect(reporter.contexts, ['auth_and_device_init']);
     expect(reporter.errors.single, isA<AuthException>());
@@ -143,7 +196,7 @@ void main() {
     final device = _FakeDevice(initError: StateError('no storage'));
     final reporter = _RecordingReporter();
 
-    await startAuthAndDevice(auth, device, reporter);
+    await StartupRecovery(reporter).startAuthAndDevice(auth, device);
 
     expect(auth.initialized, isTrue);
     expect(reporter.contexts, ['auth_and_device_init']);
@@ -156,7 +209,7 @@ void main() {
     final device = _FakeDevice(registerError: Exception('conflict'));
     final reporter = _RecordingReporter();
 
-    await startAuthAndDevice(auth, device, reporter);
+    await StartupRecovery(reporter).startAuthAndDevice(auth, device);
 
     expect(device.registerAttempted, isTrue);
     expect(reporter.contexts, ['register_current_device']);
@@ -170,7 +223,7 @@ void main() {
     );
 
     await expectLater(
-      startAuthAndDevice(auth, device, _RecordingReporter()),
+      StartupRecovery(_RecordingReporter()).startAuthAndDevice(auth, device),
       completes,
     );
   });
@@ -204,12 +257,10 @@ void recoverySessionTests() {
     final device = _FakeDevice();
     var recovered = 0;
 
-    await recoverSession(
-      auth,
-      device,
-      onRecovered: () => recovered++,
-      backoff: backoff,
-    );
+    await StartupRecovery(
+      _RecordingReporter(),
+      recoveryBackoff: backoff,
+    ).recoverSession(auth, device, onRecovered: () => recovered++);
 
     expect(auth.attempts, 3);
     expect(auth.currentUser, isNotNull);
@@ -222,12 +273,10 @@ void recoverySessionTests() {
     final device = _FakeDevice();
     var recovered = 0;
 
-    await recoverSession(
-      auth,
-      device,
-      onRecovered: () => recovered++,
-      backoff: backoff,
-    );
+    await StartupRecovery(
+      _RecordingReporter(),
+      recoveryBackoff: backoff,
+    ).recoverSession(auth, device, onRecovered: () => recovered++);
 
     // The auth panel signed in and rebound realtime itself.
     expect(auth.attempts, 0);
@@ -240,12 +289,10 @@ void recoverySessionTests() {
     final device = _FakeDevice(registerError: Exception('network'));
     var recovered = 0;
 
-    await recoverSession(
-      auth,
-      device,
-      onRecovered: () => recovered++,
-      backoff: backoff,
-    );
+    await StartupRecovery(
+      _RecordingReporter(),
+      recoveryBackoff: backoff,
+    ).recoverSession(auth, device, onRecovered: () => recovered++);
 
     expect(recovered, 1);
   });
