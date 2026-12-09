@@ -211,6 +211,39 @@ describe('devices (FCM tokens)', () => {
     });
   });
 
+  // claim_fcm_token / claim_wns_channel are SECURITY DEFINER, so RLS does not
+  // guard them - their own ownership check does. Ported from #156.
+  const deviceOf = async (owner) =>
+    (await db.query('SELECT id FROM public.devices WHERE user_id = $1', [owner])).rows[0].id;
+  const wns = (tag) => `https://wns2-bl2p.notify.windows.com/w/?token=${tag}`;
+  const fcm = (tag) => 'fcm-token-'.padEnd(64, tag);
+
+  test('A cannot claim a push token or WNS channel onto B\'s device', async () => {
+    const theirs = await deviceOf(B);
+    await as(A, async (tx) => {
+      assert.equal((await tx.query('SELECT public.claim_fcm_token($1, $2) AS ok', [theirs, fcm('x')])).rows[0].ok, false);
+      assert.equal((await tx.query('SELECT public.claim_wns_channel($1, $2) AS ok', [theirs, wns('x')])).rows[0].ok, false);
+    });
+    const b = await db.query('SELECT fcm_token, wns_channel_uri FROM public.devices WHERE user_id = $1', [B]);
+    assert.deepEqual(b.rows, [{ fcm_token: 'token-b', wns_channel_uri: null }]);
+  });
+
+  test('A can claim a push token and WNS channel onto A\'s own device', async () => {
+    const mine = await deviceOf(A);
+    await as(A, async (tx) => {
+      assert.equal((await tx.query('SELECT public.claim_fcm_token($1, $2) AS ok', [mine, fcm('n')])).rows[0].ok, true);
+      assert.equal((await tx.query('SELECT public.claim_wns_channel($1, $2) AS ok', [mine, wns('a')])).rows[0].ok, true);
+    });
+  });
+
+  test('anon cannot call the claim functions', async () => {
+    const theirs = await deviceOf(B);
+    await as(null, async (tx) => {
+      await refused(tx, 'SELECT public.claim_fcm_token($1, $2)', [theirs, fcm('x')]);
+      await refused(tx, 'SELECT public.claim_wns_channel($1, $2)', [theirs, wns('x')]);
+    });
+  });
+
   test('A can still register, update and remove A\'s own device', async () => {
     await as(A, async (tx) => {
       await tx.query(`INSERT INTO public.devices(user_id, device_type, device_name)
