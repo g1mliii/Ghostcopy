@@ -171,7 +171,7 @@ test/
 - **Framework**: `flutter_test` + `mocktail`; `glados` for property-based tests
   under `test/property/` (Python property tests sit beside the tool they test)
 - **Property tests**: Minimum 100 iterations, tag with `**Feature: ghostcopy, Property N: description**`.
-  Properties 1-13 are taken; number new ones from 14.
+  Properties 1-15 are taken; number new ones from 16.
 
 ### Automated checks
 

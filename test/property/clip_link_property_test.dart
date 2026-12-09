@@ -43,6 +43,29 @@ final _clip = any.combine2(
   (prefix, body) => '$prefix$body',
 );
 
+/// Schemes a link button must never open: script and file access, and app
+/// handlers that run commands. Ported from #156.
+const _dangerousSchemes = [
+  'javascript',
+  'file',
+  'data',
+  'vbscript',
+  'intent',
+  'ms-msdt',
+  'shortcuts',
+  'steam',
+  'raycast',
+];
+
+/// `local@host.tld` addresses, with the punctuation RFC 5322 allows in the
+/// local part.
+final _email = any.combine3(
+  any.nonEmptyStringOf(r"abcxyz019.!#$%&'*+/=?^_`{|}~-"),
+  any.nonEmptyStringOf('abcxyz019'),
+  any.choose(['com', 'org', 'co.uk', 'xn--p1ai']),
+  (local, host, tld) => '$local@$host.$tld',
+);
+
 /// What two detections must agree on to count as the same link.
 String? _describe(ClipLink? link) => link == null
     ? null
@@ -104,6 +127,40 @@ void main() {
           expect(ClipLink.detect(clip), isNull);
         },
       );
+    },
+  );
+  group(
+    '**Feature: ghostcopy, Property 14: an email address round-trips through '
+    'its mailto link**',
+    () {
+      Glados(_email, _explore).test('detect(email) and detect(mailto)', (
+        email,
+      ) {
+        final direct = ClipLink.detect(email);
+        // Not every generated local part is a valid address (`a..b`), and
+        // those stay text; a detected one must survive the round trip.
+        if (direct == null) return;
+        expect(direct.kind, ClipLinkKind.email, reason: email);
+        expect(direct.label, email);
+        final again = ClipLink.detect(direct.uri.toString());
+        expect(again?.kind, ClipLinkKind.email, reason: email);
+        expect(again?.label, email);
+      });
+    },
+  );
+
+  group(
+    '**Feature: ghostcopy, Property 15: dangerous schemes are never links**',
+    () {
+      Glados2(
+        any.choose(_dangerousSchemes),
+        any.stringOf(_alphabet),
+        _explore,
+      ).test('scheme://anything stays text', (scheme, payload) {
+        for (final clip in ['$scheme://$payload', '$scheme:$payload']) {
+          expect(ClipLink.detect(clip), isNull, reason: clip);
+        }
+      });
     },
   );
 }
