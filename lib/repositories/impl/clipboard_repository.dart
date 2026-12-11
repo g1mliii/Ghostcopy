@@ -886,24 +886,70 @@ class ClipboardRepository implements IClipboardRepository {
         );
       }
 
-      // Subscribe to real-time changes with content join
-      // RLS policies automatically filter to current user's items
-      return _client
-          .from('clipboard')
-          .stream(primaryKey: ['id', 'user_id'])
-          .eq('user_id', userId) // Explicit filter for defense in depth
-          .order('created_at') // Newest first
-          .limit(safeLimit)
-          .map((rows) {
-            // Every realtime snapshot is the whole page, so it replaces the
-            // offline copy too - a clip that arrives while the app is open is
-            // there the next time it opens without a connection.
-            if (safeLimit >= _defaultHistoryLimit) {
-              _saveOfflineHistory(userId, rows);
+      // Subscribe to lightweight private Broadcast signals (`clipboard:<userId>`)
+      // rather than Postgres Changes WAL polling, and fetch the current page via
+      // getHistory() under full table RLS on initial listen and each signal.
+      RealtimeChannel? channel;
+      var inFlight = false;
+      var refreshQueued = false;
+      var closed = false;
+      late final StreamController<List<ClipboardItem>> controller;
+
+      Future<void> refresh() async {
+        if (closed) return;
+        if (inFlight) {
+          refreshQueued = true;
+          return;
+        }
+        inFlight = true;
+        try {
+          do {
+            refreshQueued = false;
+            if (closed || _client.auth.currentUser?.id != userId) return;
+            final items = await getHistory(limit: safeLimit);
+            if (!closed) controller.add(items);
+          } while (refreshQueued && !closed);
+        } on Exception catch (e, stack) {
+          if (!closed) controller.addError(e, stack);
+        } finally {
+          inFlight = false;
+        }
+      }
+
+      controller = StreamController<List<ClipboardItem>>(
+        onListen: () {
+          unawaited(refresh());
+          channel = _client
+              .channel(
+                'clipboard:$userId',
+                opts: const RealtimeChannelConfig(private: true),
+              )
+              .onBroadcast(
+                event: '*',
+                callback: (_) {
+                  if (!closed) unawaited(refresh());
+                },
+              )
+              .subscribe();
+        },
+        onCancel: () async {
+          closed = true;
+          final active = channel;
+          channel = null;
+          if (active != null) {
+            try {
+              await active.unsubscribe();
+            } on Exception catch (e) {
+              debugPrint(
+                '[Repository] Could not unsubscribe history channel: $e',
+              );
             }
-            return _parseClipboardItems(rows);
-          })
-          .asyncMap(_decryptItems); // Decrypt items asynchronously
+          }
+          if (!controller.isClosed) await controller.close();
+        },
+      );
+
+      return controller.stream;
     } catch (e) {
       _fail(e, 'watch clipboard history');
     }

@@ -99,15 +99,8 @@ void main() {
     registerFallbackValue(Uint8List(0));
     registerFallbackValue(Duration.zero);
     registerFallbackValue(_noop);
-    registerFallbackValue(PostgresChangeEvent.insert);
-    registerFallbackValue(
-      PostgresChangeFilter(
-        type: PostgresChangeFilterType.eq,
-        column: 'user_id',
-        value: 'user',
-      ),
-    );
-    registerFallbackValue((PostgresChangePayload _) {});
+    registerFallbackValue(const RealtimeChannelConfig());
+    registerFallbackValue((Map<String, dynamic> _) {});
   });
 
   setUp(() {
@@ -404,24 +397,23 @@ void main() {
 
   group('a clip seen once is not received again by a later poll', () {
     late _Channel channel;
-    late void Function(PostgresChangePayload) onInsert;
+    late void Function(Map<String, dynamic>) onInsert;
     late void Function(RealtimeSubscribeStatus, Object?) onStatus;
 
     setUp(() {
       channel = _Channel();
-      when(() => client.channel('clipboard_changes')).thenReturn(channel);
       when(
-        () => channel.onPostgresChanges(
-          event: any(named: 'event'),
-          schema: any(named: 'schema'),
-          table: any(named: 'table'),
-          filter: any(named: 'filter'),
+        () => client.channel(any(), opts: any(named: 'opts')),
+      ).thenReturn(channel);
+      when(
+        () => channel.onBroadcast(
+          event: 'INSERT',
           callback: any(named: 'callback'),
         ),
       ).thenAnswer((invocation) {
         onInsert =
             invocation.namedArguments[#callback]
-                as void Function(PostgresChangePayload);
+                as void Function(Map<String, dynamic>);
         return channel;
       });
       // subscribe now takes a status callback, so the stub has to accept one -
@@ -701,17 +693,14 @@ void main() {
       service.resumeRealtime();
       await settle(tester);
 
-      onInsert(
-        PostgresChangePayload(
-          schema: 'public',
-          table: 'clipboard',
-          commitTimestamp: DateTime(2026),
-          eventType: PostgresChangeEvent.insert,
-          newRecord: {'id': 1, 'device_name': 'remote-device'},
-          oldRecord: const {},
-          errors: null,
-        ),
-      );
+      onInsert({
+        'event': 'INSERT',
+        'type': 'broadcast',
+        'payload': {
+          'operation': 'INSERT',
+          'record': {'id': 1, 'device_name': 'remote-device'},
+        },
+      });
       await tester.pump(const Duration(milliseconds: 500)); // the debounce
       await settle(tester);
       verify(() => repository.getById('1')).called(1);
@@ -744,17 +733,14 @@ void main() {
       service.startPolling(interval: const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));
 
-      onInsert(
-        PostgresChangePayload(
-          schema: 'public',
-          table: 'clipboard',
-          commitTimestamp: DateTime(2026),
-          eventType: PostgresChangeEvent.insert,
-          newRecord: {'id': 2, 'device_name': 'remote-device'},
-          oldRecord: const {},
-          errors: null,
-        ),
-      );
+      onInsert({
+        'event': 'INSERT',
+        'type': 'broadcast',
+        'payload': {
+          'operation': 'INSERT',
+          'record': {'id': 2, 'device_name': 'remote-device'},
+        },
+      });
       await tester.pump(const Duration(milliseconds: 500));
       await settle(tester);
       when(repository.getLatestItemId).thenAnswer((_) async => '2');
@@ -793,17 +779,14 @@ void main() {
       service.startPolling(interval: const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));
 
-      onInsert(
-        PostgresChangePayload(
-          schema: 'public',
-          table: 'clipboard',
-          commitTimestamp: DateTime(2026),
-          eventType: PostgresChangeEvent.insert,
-          newRecord: {'id': 3, 'device_name': 'remote-device'},
-          oldRecord: const {},
-          errors: null,
-        ),
-      );
+      onInsert({
+        'event': 'INSERT',
+        'type': 'broadcast',
+        'payload': {
+          'operation': 'INSERT',
+          'record': {'id': 3, 'device_name': 'remote-device'},
+        },
+      });
       await tester.pump(const Duration(milliseconds: 500));
       await settle(tester);
       verifyVaultGot('clip 3');
@@ -916,17 +899,14 @@ void main() {
       // The catch-up reads the newest id first...
       await tester.pump();
       // ...then the new subscription delivers that same row.
-      onInsert(
-        PostgresChangePayload(
-          schema: 'public',
-          table: 'clipboard',
-          commitTimestamp: DateTime(2026),
-          eventType: PostgresChangeEvent.insert,
-          newRecord: {'id': 2, 'device_name': 'remote-device'},
-          oldRecord: const {},
-          errors: null,
-        ),
-      );
+      onInsert({
+        'event': 'INSERT',
+        'type': 'broadcast',
+        'payload': {
+          'operation': 'INSERT',
+          'record': {'id': 2, 'device_name': 'remote-device'},
+        },
+      });
       await tester.pump(const Duration(milliseconds: 500));
       await settle(tester);
 

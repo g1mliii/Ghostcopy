@@ -94,6 +94,12 @@ class LifecycleController implements ILifecycleController {
   @visibleForTesting
   static const Duration trayHealthCheckInterval = Duration(minutes: 5);
 
+  /// Slower tray safety-net interval when native desktop push (Windows WNS or
+  /// macOS FCM) is actively delivering clips while hidden, reducing idle
+  /// PostgREST polling QPS by 4x at scale.
+  @visibleForTesting
+  static const Duration pushTrayHealthCheckInterval = Duration(minutes: 20);
+
   // ========== FEATURE FLAG ==========
 
   bool _isHybridModeEnabled = false;
@@ -194,7 +200,10 @@ class LifecycleController implements ILifecycleController {
     if (active == _desktopPushActive) return;
     _desktopPushActive = active;
     debugPrint('[Lifecycle] Desktop push ${active ? "active" : "inactive"}');
-    if (_powerState == PowerState.awake) _applyPushConnection();
+    if (_powerState == PowerState.awake) {
+      if (_isInTrayMode) _startTrayHealthCheck();
+      _applyPushConnection();
+    }
   }
 
   /// Close realtime once the window has settled in the tray while push
@@ -227,8 +236,13 @@ class LifecycleController implements ILifecycleController {
     }
   }
 
-  void _startTrayHealthCheck() =>
-      _clipboardSyncService.startPolling(interval: trayHealthCheckInterval);
+  Duration get _activeTrayHealthCheckInterval => _desktopPushActive
+      ? pushTrayHealthCheckInterval
+      : trayHealthCheckInterval;
+
+  void _startTrayHealthCheck() => _clipboardSyncService.startPolling(
+    interval: _activeTrayHealthCheckInterval,
+  );
 
   @override
   void exitTrayMode() {
@@ -366,7 +380,7 @@ class LifecycleController implements ILifecycleController {
 
     debugPrint(
       '[Lifecycle] 🟡 Idle: realtime stays open, checked every '
-      '${trayHealthCheckInterval.inMinutes} min',
+      '${_activeTrayHealthCheckInterval.inMinutes} min',
     );
     _connectionMode = ConnectionMode.polling;
     _connectionModeController.add(_connectionMode);

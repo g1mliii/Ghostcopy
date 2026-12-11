@@ -345,6 +345,10 @@ void main() {
 
         controller.enterTrayMode();
         expect(sync.realtimePaused, isFalse, reason: 'a quick reopen is free');
+        expect(
+          sync.pollInterval,
+          LifecycleController.pushTrayHealthCheckInterval,
+        );
         async.elapse(LifecycleController.pushTakeoverDelay);
         expect(sync.realtimePaused, isTrue);
         expect(sync.polling, isTrue, reason: 'the health check stays on');
@@ -357,7 +361,7 @@ void main() {
       });
     });
 
-    test('losing push in the tray reopens realtime', () {
+    test('losing push in the tray reopens realtime and restores fast poll', () {
       fakeAsync((async) {
         final controller = LifecycleController(
           clipboardSyncService: sync,
@@ -369,11 +373,16 @@ void main() {
         controller
           ..enterTrayMode()
           ..desktopPushActive = true;
+        expect(
+          sync.pollInterval,
+          LifecycleController.pushTrayHealthCheckInterval,
+        );
         async.elapse(LifecycleController.pushTakeoverDelay);
         expect(sync.realtimePaused, isTrue);
 
         controller.desktopPushActive = false;
         expect(sync.realtimePaused, isFalse);
+        expect(sync.pollInterval, LifecycleController.trayHealthCheckInterval);
 
         controller.dispose();
         async.flushTimers();
